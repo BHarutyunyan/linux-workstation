@@ -4,7 +4,8 @@ One Bash script that turns a fresh **Ubuntu 26.04 LTS** desktop into my workstat
 the same as my main laptop, and safe on a home network.
 Part of my TUMO Labs Guided Self-Learning, cybersecurity track, cycle 1 (KPI 1).
 
-**Test results:** [docs/TESTS.md](docs/TESTS.md) – 11 tests, all passed.
+**Test results:** [docs/TESTS.md](docs/TESTS.md) – 12 tests, all passed on 7–8 November 2026.
+The script has changed since; what is re-checked and what is not is at the end of that file.
 
 ## Run it
 
@@ -15,7 +16,13 @@ cd ~ && wget -qO- https://github.com/BHarutyunyan/linux-workstation/archive/main
 ```
 
 - `wget` and `tar` come with Ubuntu; `git` and `curl` do not, so the script installs them first.
-- It first asks `Set up THIS machine, "<hostname>"? Type yes`, so it cannot run on the wrong laptop by accident.
+- It first asks `Set up THIS machine, "<hostname>", as "<role>"? Type yes`, so it cannot run on the wrong laptop by accident.
+- Each machine has a role, taken from the hostname or from `ROLE=`. On an unknown hostname the script asks `main or test?` and stops on any other answer.
+
+| Role | Machine | Gets |
+|---|---|---|
+| `main` | ThinkPad E16, real data | n8n and Ollama on `127.0.0.1`, cloudflared, OpenVPN; no SSH server |
+| `test` | Lenovo Legion, training | SSH with keys only, Deskflow server for the home network, Wi-Fi power saving off |
 - It asks for the sudo password once.
 - It is **safe to run again**: every step checks before it changes anything.
 
@@ -25,16 +32,20 @@ cd ~ && wget -qO- https://github.com/BHarutyunyan/linux-workstation/archive/main
 |---|---|---|
 | 1 | System update, basic tools | Updates first |
 | 2 | My `bashrc`, `.bash_aliases`, Vim, git | Linked from this repo; old files kept as `.bak-<date>`, never deleted |
-| 3 | ufw firewall | Deny all incoming, allow only 22/tcp |
-| 4 | SSH | Keys from `github.com/BHarutyunyan.keys`; passwords and root login off; `sshd -t` checks the config before restart; if no key is found, passwords stay on (no lockout) |
+| 3 | ufw firewall | Deny all incoming. SSH (22) if installed; GSConnect (1714–1764) and, on `test`, Deskflow (24800) from the home subnet only |
+| 4 | SSH (`test`) | Keys from `github.com/BHarutyunyan.keys`; passwords and root login off; `sshd -t` checks the config before restart; if no key is found, passwords stay on (no lockout) |
 | 5 | Docker | I am not in the `docker` group: membership equals root |
-| 6 | n8n in Docker | Published on `127.0.0.1:5678` only. Docker writes its own firewall rules and bypasses ufw, so the address is what keeps it private |
-| 7 | Ollama + `qwen2.5:1.5b` | `OLLAMA_HOST=127.0.0.1:11434`; manual install, so no NVIDIA driver changes |
-| 8 | Apps | Brave, Claude, ChatGPT, Discord from the vendors' own repositories; the rest from `apps.txt` through `apps.sh` |
+| 6 | n8n in Docker (`main`) | Published on `127.0.0.1:5678` only. Docker writes its own firewall rules and bypasses ufw, so the address is what keeps it private |
+| 7 | Ollama + `qwen2.5:1.5b` (`main`) | `OLLAMA_HOST=127.0.0.1:11434`; manual install without the CUDA libraries, runs on the CPU |
+| 8 | Apps | Brave, Claude, ChatGPT, Discord, Zoom from the vendors' own downloads; the rest from `apps.txt` through `apps.sh` |
 | 9 | GNOME + dual-boot | My keys, layouts (us, ru, am), theme, extensions; a "Windows" icon if Windows is installed |
 | 10 | Daily updates | A systemd timer runs `apt upgrade` and `flatpak update` at the first start of each day (no password, no new packages removed, waits if apt is busy, retries without network) |
-| 11 | Battery charge limit | A boot-time service keeps the battery off 100%: ThinkPad 70–80 %, IdeaPad/Legion conservation mode (about 60 %). The script it runs is root-owned in `/usr/local/sbin`. Skipped without a battery |
-| 12 | Self-check | Lists open ports and fails loudly if anything but 22 listens outside localhost |
+| 11 | Self-check | Checks listening ports and firewall rules against the role and prints `CHECK` for anything unexpected |
+
+Ubuntu sets the battery charge limit itself, so the script no longer does.
+
+On the main machine n8n listens on `127.0.0.1`, and I publish it on purpose through a Cloudflare
+Tunnel behind Cloudflare Access. The tunnel is set up by hand and is not part of this script.
 
 After it finishes: log out and in (extensions), then `gh auth login` and `gh auth setup-git`.
 
@@ -73,16 +84,21 @@ dotfiles/                      bashrc, .bash_aliases, .vimrc, .vim/
 gnome/settings.ini             chosen GNOME settings (not a whole dconf dump)
 gnome/extensions/              my own GNOME extension
 dualboot/                      to-windows script and its icon
-power/battery-threshold        battery charge limit, run at boot by a systemd service
 windows/to-ubuntu-setup.ps1    Windows side of the switch
 docs/TESTS.md                  test results and screenshots
 ```
 
 ## Options
 
-`ASSUME_YES=1` (no question), `SKIP_APPS=1`, `SKIP_DESKTOP=1`, `OLLAMA_MODEL=name`,
-`GITHUB_USER=name`, `GIT_EMAIL=address`, `CHARGE_START=70`, `CHARGE_END=80`,
-`CHARGE_CONSERVATION=1` (0 lets an IdeaPad/Legion charge to 100 %).
+`ASSUME_YES=1` (no question), `ROLE=main|test`, `ENABLE_SSH=1|0`, `LAN_SUBNET=192.168.15.0/24`,
+`SKIP_APPS=1`, `SKIP_DESKTOP=1`, `OLLAMA_MODEL=name`, `GITHUB_USER=name`, `GIT_EMAIL=address`,
+`DRY_RUN=1` (show the system-update plan, change nothing, stop before the other steps).
+
+Only one copy of the script runs at a time; a second one refuses to start while the first
+is still going. Before the big system update it checks there is enough free space, and at
+the end it says if a reboot is recommended. These three ideas, and the test for the
+free-space check, follow the structure of a system-maintenance script a teammate (Gevorg
+Hovhannisyan) wrote for a different machine; the code here is my own.
 
 ## No secrets here
 

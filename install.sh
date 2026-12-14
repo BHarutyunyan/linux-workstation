@@ -2,9 +2,12 @@
 # linux-workstation/install.sh
 #
 # One command that turns a fresh Ubuntu 26.04 LTS desktop into my workstation:
-# terminal settings, ufw firewall, SSH key-only login, n8n in Docker and
-# Ollama with a small local model (both reachable only from this machine),
-# my apps, and my GNOME desktop (keys, layouts, theme, extensions).
+# terminal settings, ufw firewall, my apps, and my GNOME desktop (keys,
+# layouts, theme, extensions). Each machine also gets its role:
+#     main  (ThinkPad E16)  n8n in Docker and Ollama with a small local model,
+#                           both listening only on this machine; no SSH server
+#     test  (Lenovo Legion) SSH key-only login, Deskflow server for the home
+#                           network, Wi-Fi power saving off
 #
 # One command on a fresh machine (wget and tar are there from the start;
 # git and curl are not), run as your normal user from the home folder:
@@ -15,15 +18,22 @@
 #
 # Options (environment variables):
 #     GITHUB_USER=name   whose public SSH keys to trust   (default BHarutyunyan)
+#     ROLE=main|test     what this machine is for         (default from hostname)
+#     ENABLE_SSH=1|0     install the SSH server           (default: test yes, main no)
+#     LAN_SUBNET=a.b.c.0/24  my home network              (default 192.168.15.0/24)
 #     OLLAMA_MODEL=name  which model to download          (default qwen2.5:1.5b)
 #     GIT_EMAIL=address  git commit email; skipped if empty
 #     SKIP_APPS=1        skip desktop apps (faster test runs)
 #     SKIP_DESKTOP=1     skip GNOME settings and extensions
-#     CHARGE_START=70    battery starts charging below this %   (ThinkPad only)
-#     CHARGE_END=80      battery stops charging at this %       (ThinkPad only)
-#     CHARGE_CONSERVATION=1  hold about 60%, 0 = charge to 100% (IdeaPad/Legion)
+#     DRY_RUN=1          show the apt update/upgrade plan; change nothing
+#
+# Only one copy runs at a time (a lock file), the way sysup.sh by Gevorg
+# Hovhannisyan does it; a few other ideas below are from the same script.
 
 set -euo pipefail
+
+DRY_RUN="${DRY_RUN:-0}"
+LOCK_FILE="/run/lock/linux-workstation-install.lock"
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GITHUB_USER="${GITHUB_USER:-BHarutyunyan}"
@@ -32,9 +42,7 @@ GIT_NAME="${GIT_NAME:-Anmahana}"
 GIT_EMAIL="${GIT_EMAIL:-}"
 SKIP_APPS="${SKIP_APPS:-0}"
 SKIP_DESKTOP="${SKIP_DESKTOP:-0}"
-CHARGE_START="${CHARGE_START:-70}"
-CHARGE_END="${CHARGE_END:-80}"
-CHARGE_CONSERVATION="${CHARGE_CONSERVATION:-1}"
+LAN_SUBNET="${LAN_SUBNET:-192.168.15.0/24}"
 LOG="$HOME/linux-workstation-install.log"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 TMP_DIR="$(mktemp -d)"
@@ -48,6 +56,10 @@ warn() { printf '\033[1;33m    ! %s\033[0m\n' "$*"; }
 die()  { printf '\033[1;31mError: %s\033[0m\n' "$*" >&2; exit 1; }
 
 apt_install() {
+	if [ "$DRY_RUN" = "1" ]; then
+		info "DRY-RUN, not installing: $*"
+		return 0
+	fi
 	sudo apt-get install -y -q "$@"
 }
 
@@ -80,10 +92,42 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# ------------------------------------------------------------------- role ---
+
+# Which job does this machine have? The same idea as host= in apps.txt.
+# An unknown hostname gets no role on purpose: the script asks "main or test?"
+# instead of guessing what may be installed there.
+default_role() {
+	local host
+	host="$(hostname)"
+	case "${host,,}" in
+		*liferpg*) echo main ;;
+		*y520*)    echo test ;;
+		*)         echo "" ;;
+	esac
+}
+
+set_role() {
+	ROLE="${ROLE:-$(default_role)}"
+	if [ -z "$ROLE" ]; then
+		# No answer (no keyboard, or Enter) falls through to the stop below.
+		read -r -p "Unknown machine \"$(hostname)\". Is it main or test? " ROLE || ROLE=""
+	fi
+	case "$ROLE" in
+		main) ENABLE_SSH="${ENABLE_SSH:-0}" ;;
+		test) ENABLE_SSH="${ENABLE_SSH:-1}" ;;
+		*)    die "Role must be main or test (ROLE=main or ROLE=test). Nothing was changed." ;;
+	esac
+}
+
 # -------------------------------------------------------------- preflight ---
 
 preflight() {
 	[ "$EUID" -ne 0 ] || die "Run as your normal user, not with sudo. The script asks for sudo itself."
+
+	# Only one copy of the script runs at a time (flock on a lock file).
+	exec 9>"$LOCK_FILE"
+	flock -n 9 || die "Another install.sh is already running (lock: $LOCK_FILE)."
 	# shellcheck source=/dev/null
 	. /etc/os-release
 	[ "${ID:-}" = "ubuntu" ] || die "This script is for Ubuntu (found: ${ID:-unknown})."
@@ -94,7 +138,7 @@ preflight() {
 	# Guard against running it on the wrong laptop (it happened once).
 	if [ "${ASSUME_YES:-0}" != "1" ]; then
 		local answer
-		read -r -p "Set up THIS machine, \"$(hostname)\"? Type yes: " answer
+		read -r -p "Set up THIS machine, \"$(hostname)\", as \"$ROLE\"? Type yes: " answer
 		[ "$answer" = "yes" ] || die "Stopped. Nothing was changed."
 	fi
 
@@ -126,9 +170,37 @@ setup_terminal() {
 
 # ---------------------------------------------- 1. updates and basic tools ---
 
+# Megabytes apt wants for the plan it printed (download + extra disk space).
+# Units kB, MB and GB are understood; commas in numbers are ignored.
+plan_size_mb() {
+	printf '%s\n' "$1" | awk '
+		function mb(n, u) { gsub(",", "", n); return n * (u == "kB" ? 1/1024 : u == "GB" ? 1024 : u == "B" ? 1/1048576 : 1) }
+		/^Need to get /                { total += mb($4, $5) }
+		/of additional disk space will/ { for (i = 1; i < NF; i++) if ($(i+1) ~ /^(B|kB|MB|GB)$/ && $i ~ /^[0-9]/) { total += mb($i, $(i+1)); break } }
+		END { printf "%d", total + 0.999 }'
+}
+
+# Free space needed for the plan, plus a safety margin, both on the apt cache
+# and on /usr (where packages are unpacked).
+check_upgrade_space() {
+	local margin_mb=512 need_mb free_cache free_usr
+	need_mb=$(( $(plan_size_mb "$1") + margin_mb ))
+	free_cache="$(df -Pm /var/cache/apt/archives | awk 'NR==2 {print $4}')"
+	free_usr="$(df -Pm /usr | awk 'NR==2 {print $4}')"
+	if [ "$free_cache" -lt "$need_mb" ] || [ "$free_usr" -lt "$need_mb" ]; then
+		die "Not enough free space for the upgrade: need about ${need_mb} MB, have ${free_cache} MB (apt cache) / ${free_usr} MB (/usr)."
+	fi
+}
+
 setup_packages() {
 	step "1. System update and basic tools"
 	sudo apt-get update -q
+	if [ "$DRY_RUN" = "1" ]; then
+		info "DRY-RUN, not upgrading. Plan:"
+		apt-get -s upgrade | tee -a "$LOG"
+		return 0
+	fi
+	check_upgrade_space "$(sudo apt-get --assume-no upgrade 2>&1 || true)"
 	sudo apt-get upgrade -y -q
 	apt_install curl gnupg jq zstd git vim valgrind shellcheck \
 		python3-pip python3-venv restic keepassxc gh
@@ -140,12 +212,32 @@ setup_packages() {
 
 # ------------------------------------------------------------- 3. firewall ---
 
+# Open $1/$2 to the home network only. An older "from anywhere" rule for the
+# same port is removed first, IPv4 and IPv6.
+allow_from_home() {
+	local port="$1" proto="$2"
+	sudo ufw delete allow "$port/$proto" > /dev/null 2>&1 || true
+	sudo ufw allow from "$LAN_SUBNET" to any port "$port" proto "$proto"
+}
+
 setup_firewall() {
-	step "3. Firewall (ufw): block all incoming except SSH"
+	step "3. Firewall (ufw): block all incoming; a few ports for the home network"
 	apt_install ufw
+	sudo ufw status numbered | tee "$HOME/ufw-before-$STAMP.txt" > /dev/null
 	sudo ufw default deny incoming
 	sudo ufw default allow outgoing
-	sudo ufw allow 22/tcp
+	if [ "$ENABLE_SSH" = "1" ]; then
+		sudo ufw allow 22/tcp
+	fi
+	# GSConnect (phone link), both laptops.
+	allow_from_home 1714:1764 tcp
+	allow_from_home 1714:1764 udp
+	# Deskflow (one keyboard and mouse): only the server, the Legion, listens.
+	if [ "$ROLE" = "test" ]; then
+		allow_from_home 24800 tcp
+	else
+		sudo ufw delete allow 24800/tcp > /dev/null 2>&1 || true
+	fi
 	sudo ufw --force enable
 }
 
@@ -153,6 +245,10 @@ setup_firewall() {
 
 setup_ssh() {
 	step "4. SSH: key-only login"
+	if [ "$ENABLE_SSH" != "1" ]; then
+		info "role $ROLE: no SSH server (ENABLE_SSH=1 to install one)"
+		return 0
+	fi
 	apt_install openssh-server
 
 	local keys
@@ -209,7 +305,11 @@ setup_docker() {
 # ------------------------------------------------------- 6. n8n in Docker ---
 
 setup_n8n() {
-	step "6. n8n in Docker, only on 127.0.0.1:5678"
+	step "6. n8n in Docker, only on 127.0.0.1:5678 (main machine)"
+	if [ "$ROLE" != "main" ]; then
+		info "role $ROLE: no n8n"
+		return 0
+	fi
 	if sudo docker container inspect n8n > /dev/null 2>&1; then
 		sudo docker start n8n > /dev/null
 		info "container n8n already exists; started"
@@ -229,13 +329,17 @@ setup_n8n() {
 # --------------------------------------------------------------- 7. Ollama ---
 
 setup_ollama() {
-	step "7. Ollama, only on 127.0.0.1:11434, model $OLLAMA_MODEL"
+	step "7. Ollama, only on 127.0.0.1:11434, model $OLLAMA_MODEL (main machine)"
+	if [ "$ROLE" != "main" ]; then
+		info "role $ROLE: no Ollama"
+		return 0
+	fi
 	if ! command -v ollama > /dev/null; then
 		# Manual install instead of "curl ollama.com/install.sh | sh": that
-		# script tries to install NVIDIA CUDA drivers when it sees an NVIDIA
-		# card (the Legion has a GTX 1050). Here the model runs on the CPU.
+		# script tries to install NVIDIA CUDA drivers. Here the model runs on
+		# the CPU, so the CUDA libraries in the archive are left out too.
 		curl -fsSL https://ollama.com/download/ollama-linux-amd64.tar.zst \
-			| sudo tar x --zstd -C /usr
+			| sudo tar x --zstd -C /usr --wildcards --exclude='*cuda*'
 		info "ollama installed to /usr"
 	fi
 	if ! id ollama > /dev/null 2>&1; then
@@ -312,6 +416,10 @@ setup_apps() {
 			https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_amd64.deb
 		apt_install "$TMP_DIR/chatgpt_amd64.deb"
 	fi
+	if ! is_installed zoom; then
+		curl -fsSLo "$TMP_DIR/zoom_amd64.deb" https://zoom.us/client/latest/zoom_amd64.deb
+		apt_install "$TMP_DIR/zoom_amd64.deb"
+	fi
 	if ! is_installed discord; then
 		curl -fsSLo "$TMP_DIR/discord.deb" \
 			"https://discord.com/api/download?platform=linux&format=deb"
@@ -344,6 +452,14 @@ install_ego_extension() {
 	info "installed $uuid"
 }
 
+# Two GNOME string lists into one, without doubles: "['a', 'b']" + "['b', 'c']".
+merge_lists() {
+	python3 -c '
+import ast, sys
+lists = [ast.literal_eval(a.replace("@as ", "")) for a in sys.argv[1:]]
+print(list(dict.fromkeys(x for one in lists for x in one)))' "$@"
+}
+
 setup_desktop() {
 	step "9. GNOME: extensions, keys, layouts, theme, Windows icon"
 	if [ "$SKIP_DESKTOP" = "1" ]; then
@@ -357,7 +473,6 @@ setup_desktop() {
 
 	install_ego_extension hidetopbar@mathieu.bidon.ca
 	install_ego_extension hide-cursor@elcste.com
-	install_ego_extension soft-brightness-plus@joelkitching.com
 	local ext_dir="$HOME/.local/share/gnome-shell/extensions"
 	mkdir -p "$ext_dir"
 	cp -r "$REPO_DIR/gnome/extensions/dock-keyboard-autohide@boris" "$ext_dir/"
@@ -365,7 +480,16 @@ setup_desktop() {
 
 	# Only chosen sections, never a whole "dconf dump": that would carry
 	# E16-only things (screen scale, recent folders) to this machine.
+	# Loading replaces the whole list of switched-on extensions, so remember
+	# what this machine had on and put it back.
+	# A copy of the current settings first, so this step can be undone:
+	#   dconf load / < ~/dconf-before-<date>.ini
+	dconf dump / > "$HOME/dconf-before-$STAMP.ini"
+	local had_on
+	had_on="$(gsettings get org.gnome.shell enabled-extensions)"
 	dconf load / < "$REPO_DIR/gnome/settings.ini"
+	gsettings set org.gnome.shell enabled-extensions \
+		"$(merge_lists "$(gsettings get org.gnome.shell enabled-extensions)" "$had_on")"
 	info "GNOME settings loaded"
 
 	# Russian phonetic: ч on the ` key, ю on = (stock layout is the other way).
@@ -397,6 +521,20 @@ setup_dualboot() {
 	install -D -m 644 "$REPO_DIR/dualboot/to-windows.desktop" \
 		"$HOME/.local/share/applications/to-windows.desktop"
 	info "installed the Windows icon (/usr/local/sbin/to-windows)"
+}
+
+# ------------------------------------------------- Wi-Fi (test machine) ---
+
+# Power saving on the Legion's Wi-Fi card made the home-network link drop.
+setup_wifi() {
+	[ "$ROLE" = "test" ] || return 0
+	local conf=/etc/NetworkManager/conf.d/wifi-powersave-off.conf
+	if [ -f "$conf" ]; then
+		info "ok      $conf"
+		return 0
+	fi
+	printf '[connection]\nwifi.powersave = 2\n' | sudo tee "$conf" > /dev/null
+	info "wrote   $conf (takes effect after a reboot)"
 }
 
 # ---------------------------------------------------- 10. daily updates ---
@@ -452,93 +590,63 @@ EOF
 	fi
 }
 
-# ------------------------------------------------- 11. battery charge limit ---
+# ----------------------------------------------------------- 11. self-check ---
 
-setup_battery() {
-	step "11. Battery: do not sit at 100% (systemd service at every boot)"
-	if ! compgen -G "/sys/class/power_supply/BAT*" > /dev/null; then
-		info "no battery on this machine: skipped"
-		return 0
-	fi
-	local changed=0
-	cat > "$TMP_DIR/battery-threshold.service" <<EOF
-[Unit]
-Description=Battery charge limit (${CHARGE_START}-${CHARGE_END}% where supported)
-
-[Service]
-Type=oneshot
-Environment=CHARGE_START=${CHARGE_START}
-Environment=CHARGE_END=${CHARGE_END}
-Environment=CHARGE_CONSERVATION=${CHARGE_CONSERVATION}
-ExecStart=/usr/local/sbin/battery-threshold
-
-[Install]
-WantedBy=multi-user.target
-EOF
-	# Root-owned and outside my home, like to-windows: root runs it at boot.
-	if cmp -s "$REPO_DIR/power/battery-threshold" /usr/local/sbin/battery-threshold; then
-		info "ok      /usr/local/sbin/battery-threshold"
-	else
-		sudo install -m 755 -o root -g root "$REPO_DIR/power/battery-threshold" /usr/local/sbin/battery-threshold
-		info "wrote   /usr/local/sbin/battery-threshold"
-		changed=1
-	fi
-	if cmp -s "$TMP_DIR/battery-threshold.service" /etc/systemd/system/battery-threshold.service; then
-		info "ok      battery-threshold.service"
-	else
-		sudo install -m 644 "$TMP_DIR/battery-threshold.service" /etc/systemd/system/battery-threshold.service
-		info "wrote   battery-threshold.service"
-		changed=1
-	fi
-	if [ "$changed" = 1 ]; then
-		sudo systemctl daemon-reload
-	fi
-	sudo systemctl enable --quiet battery-threshold.service
-	# Run it now too: a oneshot service ends at once, so restart is safe.
-	sudo systemctl restart battery-threshold.service
-	journalctl -u battery-threshold.service -n 1 -o cat --no-pager | sed 's/^/    /'
+# Is TCP port $1 one that this role is meant to listen on for the network?
+port_expected() {
+	local port="$1"
+	if [ "$port" = "22" ] && [ "$ENABLE_SSH" = "1" ]; then return 0; fi
+	if [ "$port" = "24800" ] && [ "$ROLE" = "test" ]; then return 0; fi
+	[ "$port" -ge 1714 ] && [ "$port" -le 1764 ]
 }
 
-# ----------------------------------------------------------- 12. self-check ---
-
 self_check() {
-	step "12. Self-check"
+	step "11. Self-check (role: $ROLE)"
+	local port unexpected="" open_rules
 
-	echo "--- TCP ports open to the network (expect only 22):"
+	echo "--- TCP ports listening outside localhost:"
 	local exposed
 	exposed="$(sudo ss -Htln | awk '{print $4}' \
 		| grep -vE '^(127\.|\[::1\]|\[::ffff:127\.)' \
-		| sed 's/.*://' | sort -un | tr '\n' ' ')"
-	if [ "$exposed" = "22 " ]; then
-		info "PASS  only 22/tcp listens outside localhost"
+		| sed 's/.*://' | sort -un | tr '\n' ' ' || true)"
+	for port in $exposed; do
+		port_expected "$port" || unexpected="$unexpected $port"
+	done
+	if [ -z "$unexpected" ]; then
+		info "PASS  nothing unexpected: ${exposed:-none}"
 	else
-		warn "CHECK listening outside localhost: ${exposed:-none}"
+		warn "CHECK unexpected ports:$unexpected"
+	fi
+
+	echo "--- Firewall:"
+	sudo ufw status verbose
+	open_rules="$(sudo ufw status | grep -E '^(24800|1714:1764)/' | grep -E 'Anywhere' || true)"
+	if [ -z "$open_rules" ]; then
+		info "PASS  Deskflow and GSConnect are not open to other networks"
+	else
+		warn "CHECK open to any network:"
+		printf '%s\n' "$open_rules"
 	fi
 
 	echo "--- All listening ports:"
 	sudo ss -tuln
 
-	echo "--- Firewall:"
-	sudo ufw status verbose
+	if [ "$ENABLE_SSH" = "1" ]; then
+		echo "--- SSH settings in force:"
+		sudo sshd -T | grep -Ei '^(pubkeyauthentication|passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
+	fi
 
-	echo "--- SSH settings in force:"
-	sudo sshd -T | grep -Ei '^(pubkeyauthentication|passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
+	if [ "$ROLE" = "main" ]; then
+		echo "--- n8n:"
+		sudo docker port n8n
+		local code
+		code="$(curl -s -o /dev/null -w '%{http_code}' --retry 10 --retry-delay 3 --retry-all-errors http://127.0.0.1:5678 || true)"
+		info "http://127.0.0.1:5678 -> HTTP $code"
 
-	echo "--- n8n:"
-	sudo docker port n8n
-	local code
-	code="$(curl -s -o /dev/null -w '%{http_code}' --retry 10 --retry-delay 3 --retry-all-errors http://127.0.0.1:5678 || true)"
-	info "http://127.0.0.1:5678 -> HTTP $code"
-
-	echo "--- Ollama:"
-	info "version $(curl -fs http://127.0.0.1:11434/api/version | jq -r .version)"
-	ollama list
-
-	echo "--- Battery charge limit:"
-	systemctl is-enabled battery-threshold.service 2>/dev/null || info "no battery service"
-	cat /sys/class/power_supply/BAT*/charge_control_{start,end}_threshold 2>/dev/null \
-		|| cat /sys/bus/platform/drivers/ideapad_acpi/*/conservation_mode 2>/dev/null \
-		|| info "no charge limit to show"
+		echo "--- Ollama:"
+		info "version $(curl -fs http://127.0.0.1:11434/api/version | jq -r .version)"
+		ollama list
+	fi
 }
 
 # ------------------------------------------------------------------- main ---
@@ -546,8 +654,13 @@ self_check() {
 main() {
 	exec > >(tee -a "$LOG") 2>&1
 	echo "linux-workstation install, $(date), log: $LOG"
+	set_role
 	preflight
 	setup_packages   # first: git and vim must exist before step 2 uses them
+	if [ "$DRY_RUN" = "1" ]; then
+		step "Dry run finished: nothing was changed"
+		return 0
+	fi
 	setup_terminal
 	setup_firewall
 	setup_ssh
@@ -556,10 +669,13 @@ main() {
 	setup_ollama
 	setup_apps
 	setup_desktop
+	setup_wifi
 	setup_auto_upgrade
-	setup_battery
 	self_check
 	step "Done"
+	if [ -e /var/run/reboot-required ]; then
+		warn "A reboot is recommended (see /var/run/reboot-required.pkgs)."
+	fi
 	info "Log out and back in once, so GNOME turns on the extensions."
 	info "Then: gh auth login, gh auth setup-git (git uses gh, no token in a plain file)."
 }

@@ -73,3 +73,34 @@ qwen2.5:1.5b    65ec06548149    986 MB    2 minutes ago
 - UDP services such as device discovery (5353, 3702) still listen, but ufw blocks all incoming
   traffic except 22/tcp.
 - Desktop apps are downloaded from their vendors at install time; their versions are not pinned.
+
+## Re-check, December 2026
+
+The table above is the run of 7–8 November 2026 (tested commit `37a2fe1`, test 12 added the next
+day). It stays as it was. What changed on the machines and in the script since then:
+
+| Tests | State on 13–14 December 2026 |
+|---|---|
+| 3, 4 (only SSH reachable) | No longer true as written: Deskflow (24800) and GSConnect (1714–1764) were opened by hand on 15 November, to any network. The script now limits them to the home subnet |
+| 7, 8 (n8n and Ollama on localhost) | No longer true for the Legion: both were removed from it on 13 December (faulty GPU, small disk). They are now part of the main machine's role |
+| 1, 2, 9 (full run of the script) | Repeated on the Legion on 14 December, see below |
+| 11 (ShellCheck) | Repeated on 14 December on `install.sh`, `apps.sh`, `dualboot/to-windows`: 0 warnings |
+
+The main machine's role has not been run end to end: it holds real data. Checked on it on 14 December, one part at a time:
+
+| Test | How | Result |
+|---|---|---|
+| 8 on the main machine | Step 7 of `install.sh` run alone (the function itself, not a copy) | **PASS** – Ollama 0.40.22, `127.0.0.1:11434` only, `qwen2.5:1.5b` answers, no CUDA files, `/usr/lib/ollama` 77 MB |
+| 7 on the main machine | `ss -tln` (the n8n container from November, not created by the new script) | **PASS** – `127.0.0.1:5678` only |
+
+### Test machine (Legion), 14 December 2026, commit `1544476`
+
+A repeat run on an already set up machine, not a fresh install.
+
+| Test | How | Result |
+|---|---|---|
+| Full run | `./install.sh` at the Legion | First run stopped at step 8: one app (`grub-customizer`) comes from a source this machine does not have. Fixed in `apps.sh`; second run finished with `Done` |
+| Firewall | `ufw status`, from the script's self-check | **PASS** – deny incoming; 22 from anywhere; 1714–1764 and 24800 from the home subnet only |
+| Open ports | `nmap -Pn -p-` from the main laptop, on the home network | 22, 1716 (GSConnect), 24800 (Deskflow), as expected. The scan is from inside the subnet, so the home-only limit is shown by the firewall rules, not by the scan |
+| SSH password | Login with the key turned off | **PASS** – `Permission denied (publickey)`; key login works |
+

@@ -20,18 +20,19 @@ apt      gnome-calendar
 flatpak  dev.aunetx.deezer
 snap     hwctl
 apt      flatpak
-apt      gnome-shell-extension-prefs
-apt      linux-modules-nvidia-580-generic-hwe-26.04
-apt      nvidia-driver-580
 apt      libreoffice-writer   --no-install-recommends
 snap     trello-desktop
-apt      cloudflared
+apt      cloudflared          host=liferpg
+apt      openvpn              host=liferpg
 apt      grub-customizer
 apt      grub-efi-amd64-bin
 apt      guvcview
 apt      libsecret-tools
 apt      nmap
-apt      python3.14-venv
 apt      shim-signed
 apt      v4l-utils
 apt      vlc
+apt      wl-clipboard
+
+# keyboard and mouse sharing between the laptops
+flatpak  org.deskflow.deskflow

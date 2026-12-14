@@ -71,6 +71,11 @@ install_apps() {
 			apt)
 				if is_apt "$name"; then info "ok      $name"; continue; fi
 				if [ "$apt_updated" = 0 ]; then sudo apt-get update -q; apt_updated=1; fi
+				# One app that this machine's sources do not offer must not stop the rest.
+				if ! apt-cache show "$name" > /dev/null 2>&1; then
+					warn "$name: not in this machine's package sources, skipped"
+					continue
+				fi
 				sudo apt-get install -y -q $opts "$name"
 				;;
 			snap)
