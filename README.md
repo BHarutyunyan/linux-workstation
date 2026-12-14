@@ -22,7 +22,7 @@ cd ~ && wget -qO- https://github.com/BHarutyunyan/linux-workstation/archive/main
 | Role | Machine | Gets |
 |---|---|---|
 | `main` | ThinkPad E16, real data | n8n and Ollama on `127.0.0.1`, cloudflared, OpenVPN; no SSH server |
-| `test` | Lenovo Legion, training | SSH with keys only, Deskflow server for the home network, Soft Brightness, Wi-Fi power saving off |
+| `test` | Lenovo Legion, training | SSH with keys only, Deskflow server for the home network, Wi-Fi power saving off |
 - It asks for the sudo password once.
 - It is **safe to run again**: every step checks before it changes anything.
 

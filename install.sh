@@ -430,9 +430,6 @@ setup_desktop() {
 
 	install_ego_extension hidetopbar@mathieu.bidon.ca
 	install_ego_extension hide-cursor@elcste.com
-	if [ "$ROLE" = "test" ]; then
-		install_ego_extension soft-brightness-plus@joelkitching.com
-	fi
 	local ext_dir="$HOME/.local/share/gnome-shell/extensions"
 	mkdir -p "$ext_dir"
 	cp -r "$REPO_DIR/gnome/extensions/dock-keyboard-autohide@boris" "$ext_dir/"
@@ -442,17 +439,14 @@ setup_desktop() {
 	# E16-only things (screen scale, recent folders) to this machine.
 	# Loading replaces the whole list of switched-on extensions, so remember
 	# what this machine had on and put it back.
+	# A copy of the current settings first, so this step can be undone:
+	#   dconf load / < ~/dconf-before-<date>.ini
+	dconf dump / > "$HOME/dconf-before-$STAMP.ini"
 	local had_on
 	had_on="$(gsettings get org.gnome.shell enabled-extensions)"
 	dconf load / < "$REPO_DIR/gnome/settings.ini"
 	gsettings set org.gnome.shell enabled-extensions \
 		"$(merge_lists "$(gsettings get org.gnome.shell enabled-extensions)" "$had_on")"
-	if [ "$ROLE" != "test" ]; then
-		local enabled
-		enabled="$(gsettings get org.gnome.shell enabled-extensions)"
-		enabled="${enabled/, \'soft-brightness-plus@joelkitching.com\'/}"
-		gsettings set org.gnome.shell enabled-extensions "$enabled"
-	fi
 	info "GNOME settings loaded"
 
 	# Russian phonetic: ч on the ` key, ю on = (stock layout is the other way).
