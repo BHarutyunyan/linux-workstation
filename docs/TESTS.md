@@ -86,4 +86,9 @@ day). It stays as it was. What changed on the machines and in the script since t
 | 1, 2, 9 (full run of the script) | Not yet repeated with the machine roles |
 | 11 (ShellCheck) | Repeated on 14 December on `install.sh`, `apps.sh`, `dualboot/to-windows`: 0 warnings |
 
-The main machine's role has not been run end to end: it holds real data.
+The main machine's role has not been run end to end: it holds real data. Checked on it on 14 December, one part at a time:
+
+| Test | How | Result |
+|---|---|---|
+| 8 on the main machine | Step 7 of `install.sh` run alone (the function itself, not a copy) | **PASS** – Ollama 0.40.22, `127.0.0.1:11434` only, `qwen2.5:1.5b` answers, no CUDA files, `/usr/lib/ollama` 77 MB |
+| 7 on the main machine | `ss -tln` (the n8n container from November, not created by the new script) | **PASS** – `127.0.0.1:5678` only |
