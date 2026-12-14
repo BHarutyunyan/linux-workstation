@@ -91,7 +91,14 @@ docs/TESTS.md                  test results and screenshots
 ## Options
 
 `ASSUME_YES=1` (no question), `ROLE=main|test`, `ENABLE_SSH=1|0`, `LAN_SUBNET=192.168.15.0/24`,
-`SKIP_APPS=1`, `SKIP_DESKTOP=1`, `OLLAMA_MODEL=name`, `GITHUB_USER=name`, `GIT_EMAIL=address`.
+`SKIP_APPS=1`, `SKIP_DESKTOP=1`, `OLLAMA_MODEL=name`, `GITHUB_USER=name`, `GIT_EMAIL=address`,
+`DRY_RUN=1` (show the system-update plan, change nothing, stop before the other steps).
+
+Only one copy of the script runs at a time; a second one refuses to start while the first
+is still going. Before the big system update it checks there is enough free space, and at
+the end it says if a reboot is recommended. These three ideas, and the test for the
+free-space check, follow the structure of a system-maintenance script a teammate (Gevorg
+Hovhannisyan) wrote for a different machine; the code here is my own.
 
 ## No secrets here
 

@@ -25,8 +25,15 @@
 #     GIT_EMAIL=address  git commit email; skipped if empty
 #     SKIP_APPS=1        skip desktop apps (faster test runs)
 #     SKIP_DESKTOP=1     skip GNOME settings and extensions
+#     DRY_RUN=1          show the apt update/upgrade plan; change nothing
+#
+# Only one copy runs at a time (a lock file), the way sysup.sh by Gevorg
+# Hovhannisyan does it; a few other ideas below are from the same script.
 
 set -euo pipefail
+
+DRY_RUN="${DRY_RUN:-0}"
+LOCK_FILE="/run/lock/linux-workstation-install.lock"
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GITHUB_USER="${GITHUB_USER:-BHarutyunyan}"
@@ -49,6 +56,10 @@ warn() { printf '\033[1;33m    ! %s\033[0m\n' "$*"; }
 die()  { printf '\033[1;31mError: %s\033[0m\n' "$*" >&2; exit 1; }
 
 apt_install() {
+	if [ "$DRY_RUN" = "1" ]; then
+		info "DRY-RUN, not installing: $*"
+		return 0
+	fi
 	sudo apt-get install -y -q "$@"
 }
 
@@ -113,6 +124,10 @@ set_role() {
 
 preflight() {
 	[ "$EUID" -ne 0 ] || die "Run as your normal user, not with sudo. The script asks for sudo itself."
+
+	# Only one copy of the script runs at a time (flock on a lock file).
+	exec 9>"$LOCK_FILE"
+	flock -n 9 || die "Another install.sh is already running (lock: $LOCK_FILE)."
 	# shellcheck source=/dev/null
 	. /etc/os-release
 	[ "${ID:-}" = "ubuntu" ] || die "This script is for Ubuntu (found: ${ID:-unknown})."
@@ -155,9 +170,37 @@ setup_terminal() {
 
 # ---------------------------------------------- 1. updates and basic tools ---
 
+# Megabytes apt wants for the plan it printed (download + extra disk space).
+# Units kB, MB and GB are understood; commas in numbers are ignored.
+plan_size_mb() {
+	printf '%s\n' "$1" | awk '
+		function mb(n, u) { gsub(",", "", n); return n * (u == "kB" ? 1/1024 : u == "GB" ? 1024 : u == "B" ? 1/1048576 : 1) }
+		/^Need to get /                { total += mb($4, $5) }
+		/of additional disk space will/ { for (i = 1; i < NF; i++) if ($(i+1) ~ /^(B|kB|MB|GB)$/ && $i ~ /^[0-9]/) { total += mb($i, $(i+1)); break } }
+		END { printf "%d", total + 0.999 }'
+}
+
+# Free space needed for the plan, plus a safety margin, both on the apt cache
+# and on /usr (where packages are unpacked).
+check_upgrade_space() {
+	local margin_mb=512 need_mb free_cache free_usr
+	need_mb=$(( $(plan_size_mb "$1") + margin_mb ))
+	free_cache="$(df -Pm /var/cache/apt/archives | awk 'NR==2 {print $4}')"
+	free_usr="$(df -Pm /usr | awk 'NR==2 {print $4}')"
+	if [ "$free_cache" -lt "$need_mb" ] || [ "$free_usr" -lt "$need_mb" ]; then
+		die "Not enough free space for the upgrade: need about ${need_mb} MB, have ${free_cache} MB (apt cache) / ${free_usr} MB (/usr)."
+	fi
+}
+
 setup_packages() {
 	step "1. System update and basic tools"
 	sudo apt-get update -q
+	if [ "$DRY_RUN" = "1" ]; then
+		info "DRY-RUN, not upgrading. Plan:"
+		apt-get -s upgrade | tee -a "$LOG"
+		return 0
+	fi
+	check_upgrade_space "$(sudo apt-get --assume-no upgrade 2>&1 || true)"
 	sudo apt-get upgrade -y -q
 	apt_install curl gnupg jq zstd git vim valgrind shellcheck \
 		python3-pip python3-venv restic keepassxc gh
@@ -614,6 +657,10 @@ main() {
 	set_role
 	preflight
 	setup_packages   # first: git and vim must exist before step 2 uses them
+	if [ "$DRY_RUN" = "1" ]; then
+		step "Dry run finished: nothing was changed"
+		return 0
+	fi
 	setup_terminal
 	setup_firewall
 	setup_ssh
@@ -626,6 +673,9 @@ main() {
 	setup_auto_upgrade
 	self_check
 	step "Done"
+	if [ -e /var/run/reboot-required ]; then
+		warn "A reboot is recommended (see /var/run/reboot-required.pkgs)."
+	fi
 	info "Log out and back in once, so GNOME turns on the extensions."
 	info "Then: gh auth login, gh auth setup-git (git uses gh, no token in a plain file)."
 }
