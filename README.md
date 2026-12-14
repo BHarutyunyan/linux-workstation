@@ -7,6 +7,47 @@ Part of my TUMO Labs Guided Self-Learning, cybersecurity track, cycle 1 (KPI 1).
 **Test results:** [docs/TESTS.md](docs/TESTS.md) – 12 tests, all passed on 7–8 November 2026.
 The script has changed since; what is re-checked and what is not is at the end of that file.
 
+## Proof
+
+Tested on my second laptop (Lenovo Legion, training machine), scanned from my main one.
+Full log, including what went wrong and how it was fixed: [docs/TESTS.md](docs/TESTS.md).
+
+**What the network sees today** ([14 December 2026](docs/scan-2026-12-14.txt)):
+
+```text
+$ nmap -Pn -p- -T4 192.168.15.9
+Not shown: 65482 filtered tcp ports (no-response), 50 closed tcp ports (conn-refused)
+PORT      STATE SERVICE
+22/tcp    open  ssh        <- keys only
+1716/tcp  open  xmsg       <- GSConnect (phone link)
+24800/tcp open  unknown    <- Deskflow (one mouse for two laptops)
+
+$ ssh -o PubkeyAuthentication=no -o BatchMode=yes -o ConnectTimeout=5 anmahana@192.168.15.9 true
+anmahana@192.168.15.9: Permission denied (publickey).
+```
+
+"Filtered" means the firewall did not answer at all. The 50 "closed" ports are the rest of the
+GSConnect range (1714–1764): allowed by the firewall, but nothing listens on them.
+
+**Password login is refused** (7 November):
+
+![SSH login with a key works; without a key: Permission denied (publickey)](docs/ssh-password-denied.png)
+
+**The first scan** (7 November), when SSH was the only open port. Ports 1716 and 24800 were
+opened later, on purpose, for GSConnect and Deskflow:
+
+![nmap on 7 November 2026: only 22/tcp open](docs/nmap.png)
+
+**What this does not prove**
+
+- The 14 December run of the script was a repeat on an already set up machine, not a clean install.
+- The lock file, the free-space check and `DRY_RUN` were added after that run and are not yet tested in a full run.
+- The scan was made from inside the home network, so it cannot show that 1714–1764 and 24800 are
+  closed to other networks. That limit comes from the firewall rules (see the self-check in the test log).
+- The main laptop's role was checked one part at a time, not end to end.
+
+**Backups** are the second half of this work: [laptopguard](https://github.com/BHarutyunyan/laptopguard#proof), with restore screenshots.
+
 ## Run it
 
 On the machine you want to set up, as your normal user (not root):
@@ -23,6 +64,7 @@ cd ~ && wget -qO- https://github.com/BHarutyunyan/linux-workstation/archive/main
 |---|---|---|
 | `main` | ThinkPad E16, real data | n8n and Ollama on `127.0.0.1`, cloudflared, OpenVPN; no SSH server |
 | `test` | Lenovo Legion, training | SSH with keys only, Deskflow server for the home network, Wi-Fi power saving off |
+
 - It asks for the sudo password once.
 - It is **safe to run again**: every step checks before it changes anything.
 

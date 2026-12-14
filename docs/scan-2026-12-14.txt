@@ -1,0 +1,16 @@
+Test machine (Legion) scanned from the main laptop, same home network, 14 December 2026.
+
+$ nmap -Pn -p- -T4 192.168.15.9
+Starting Nmap 7.98 ( https://nmap.org ) at 2026-12-14 13:59 +0400
+Nmap scan report for anmahana-Lenovo-Y520-15IKBN (192.168.15.9)
+Host is up (0.023s latency).
+Not shown: 65482 filtered tcp ports (no-response), 50 closed tcp ports (conn-refused)
+PORT      STATE SERVICE
+22/tcp    open  ssh
+1716/tcp  open  xmsg
+24800/tcp open  unknown
+
+Nmap done: 1 IP address (1 host up) scanned in 89.75 seconds
+
+$ ssh -o PubkeyAuthentication=no -o BatchMode=yes -o ConnectTimeout=5 anmahana@192.168.15.9 true
+anmahana@192.168.15.9: Permission denied (publickey).
