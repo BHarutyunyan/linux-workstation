@@ -73,3 +73,17 @@ qwen2.5:1.5b    65ec06548149    986 MB    2 minutes ago
 - UDP services such as device discovery (5353, 3702) still listen, but ufw blocks all incoming
   traffic except 22/tcp.
 - Desktop apps are downloaded from their vendors at install time; their versions are not pinned.
+
+## Re-check, December 2026
+
+The table above is the run of 7–8 November 2026 (tested commit `37a2fe1`, test 12 added the next
+day). It stays as it was. What changed on the machines and in the script since then:
+
+| Tests | State on 13–14 December 2026 |
+|---|---|
+| 3, 4 (only SSH reachable) | No longer true as written: Deskflow (24800) and GSConnect (1714–1764) were opened by hand on 15 November, to any network. The script now limits them to the home subnet |
+| 7, 8 (n8n and Ollama on localhost) | No longer true for the Legion: both were removed from it on 13 December (faulty GPU, small disk). They are now part of the main machine's role |
+| 1, 2, 9 (full run of the script) | Not yet repeated with the machine roles |
+| 11 (ShellCheck) | Repeated on 14 December on `install.sh`, `apps.sh`, `dualboot/to-windows`: 0 warnings |
+
+The main machine's role has not been run end to end: it holds real data.
