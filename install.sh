@@ -409,6 +409,14 @@ install_ego_extension() {
 	info "installed $uuid"
 }
 
+# Two GNOME string lists into one, without doubles: "['a', 'b']" + "['b', 'c']".
+merge_lists() {
+	python3 -c '
+import ast, sys
+lists = [ast.literal_eval(a.replace("@as ", "")) for a in sys.argv[1:]]
+print(list(dict.fromkeys(x for one in lists for x in one)))' "$@"
+}
+
 setup_desktop() {
 	step "9. GNOME: extensions, keys, layouts, theme, Windows icon"
 	if [ "$SKIP_DESKTOP" = "1" ]; then
@@ -432,7 +440,13 @@ setup_desktop() {
 
 	# Only chosen sections, never a whole "dconf dump": that would carry
 	# E16-only things (screen scale, recent folders) to this machine.
+	# Loading replaces the whole list of switched-on extensions, so remember
+	# what this machine had on and put it back.
+	local had_on
+	had_on="$(gsettings get org.gnome.shell enabled-extensions)"
 	dconf load / < "$REPO_DIR/gnome/settings.ini"
+	gsettings set org.gnome.shell enabled-extensions \
+		"$(merge_lists "$(gsettings get org.gnome.shell enabled-extensions)" "$had_on")"
 	if [ "$ROLE" != "test" ]; then
 		local enabled
 		enabled="$(gsettings get org.gnome.shell enabled-extensions)"
