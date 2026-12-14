@@ -84,8 +84,8 @@ trap cleanup EXIT
 # ------------------------------------------------------------------- role ---
 
 # Which job does this machine have? The same idea as host= in apps.txt.
-# An unknown hostname gets no role on purpose: the script stops and asks for
-# ROLE= instead of guessing what may be installed there.
+# An unknown hostname gets no role on purpose: the script asks "main or test?"
+# instead of guessing what may be installed there.
 default_role() {
 	local host
 	host="$(hostname)"
@@ -98,10 +98,14 @@ default_role() {
 
 set_role() {
 	ROLE="${ROLE:-$(default_role)}"
+	if [ -z "$ROLE" ]; then
+		# No answer (no keyboard, or Enter) falls through to the stop below.
+		read -r -p "Unknown machine \"$(hostname)\". Is it main or test? " ROLE || ROLE=""
+	fi
 	case "$ROLE" in
 		main) ENABLE_SSH="${ENABLE_SSH:-0}" ;;
 		test) ENABLE_SSH="${ENABLE_SSH:-1}" ;;
-		*)    die "Unknown machine \"$(hostname)\": run again with ROLE=main or ROLE=test." ;;
+		*)    die "Role must be main or test (ROLE=main or ROLE=test). Nothing was changed." ;;
 	esac
 }
 

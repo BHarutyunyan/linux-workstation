@@ -17,7 +17,7 @@ cd ~ && wget -qO- https://github.com/BHarutyunyan/linux-workstation/archive/main
 
 - `wget` and `tar` come with Ubuntu; `git` and `curl` do not, so the script installs them first.
 - It first asks `Set up THIS machine, "<hostname>", as "<role>"? Type yes`, so it cannot run on the wrong laptop by accident.
-- Each machine has a role, taken from the hostname or from `ROLE=`. An unknown hostname stops the script.
+- Each machine has a role, taken from the hostname or from `ROLE=`. On an unknown hostname the script asks `main or test?` and stops on any other answer.
 
 | Role | Machine | Gets |
 |---|---|---|
