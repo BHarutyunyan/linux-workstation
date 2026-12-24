@@ -84,6 +84,7 @@ dotfiles/                      bashrc, .bash_aliases, .vimrc, .vim/
 gnome/settings.ini             chosen GNOME settings (not a whole dconf dump)
 gnome/extensions/              my own GNOME extension
 dualboot/                      to-windows script and its icon
+camera/                        built-in camera settings, put back at boot, replug and wake-up
 windows/to-ubuntu-setup.ps1    Windows side of the switch
 docs/TESTS.md                  test results and screenshots
 ```

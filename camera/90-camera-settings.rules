@@ -1,0 +1,3 @@
+# Put saved webcam settings back whenever the colour camera appears (boot, replug).
+# The IR camera ("Integrated I") is skipped. Script: /usr/local/sbin/camera-apply
+ACTION=="add", SUBSYSTEM=="video4linux", ATTR{index}=="0", ATTR{name}!="*Integrated I*", RUN+="/usr/local/sbin/camera-apply %k"

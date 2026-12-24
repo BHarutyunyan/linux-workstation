@@ -537,6 +537,30 @@ setup_wifi() {
 	info "wrote   $conf (takes effect after a reboot)"
 }
 
+# ------------------------------------------------- camera (main machine) ---
+
+# The built-in camera forgets its settings at every power-off. These files put
+# them back at boot, on replug and after sleep. Root runs them, so root owns them.
+setup_camera() {
+	[ "$ROLE" = "main" ] || return 0
+	if ! grep -qs ": Integrated C" /sys/class/video4linux/*/name; then
+		info "no built-in colour camera here: no camera settings"
+		return 0
+	fi
+	local dir="$REPO_DIR/camera"
+	# Settings tuned on this machine win over the saved ones.
+	if [ -f /etc/camera-settings.conf ]; then
+		info "ok      /etc/camera-settings.conf (kept as it is)"
+	else
+		sudo install -m 644 -o root -g root "$dir/camera-settings.conf" /etc/camera-settings.conf
+	fi
+	sudo install -m 755 -o root -g root "$dir/camera-apply" /usr/local/sbin/camera-apply
+	sudo install -m 755 -o root -g root "$dir/camera-apply.sleep" /usr/lib/systemd/system-sleep/camera-apply
+	sudo install -m 644 -o root -g root "$dir/90-camera-settings.rules" /etc/udev/rules.d/90-camera-settings.rules
+	sudo udevadm control --reload
+	info "installed the camera settings (used from the next start)"
+}
+
 # ---------------------------------------------------- 10. daily updates ---
 
 setup_auto_upgrade() {
@@ -670,6 +694,7 @@ main() {
 	setup_apps
 	setup_desktop
 	setup_wifi
+	setup_camera
 	setup_auto_upgrade
 	self_check
 	step "Done"
