@@ -49,7 +49,8 @@ opened later, on purpose, for GSConnect and Deskflow:
 - The scan was made from inside the home network, so it cannot show that 1714–1764 and 24800 are
   closed to other networks. That limit comes from the firewall rules (see the self-check in the test log).
 - The main laptop's role was checked one part at a time, not end to end.
-- The Tailscale step of the script has only been tested on its own with a fake `sudo`; there has been no full run since it was added, and no new full port scan.
+- The firewall step was tested on its own with a fake `sudo`. The step that installs Tailscale has not been run from this script
+  (both laptops got Tailscale from a separate script), and there has been no full run or full port scan since.
 
 **Backups** are the second half of this work: [laptopguard](https://github.com/BHarutyunyan/laptopguard#proof), with restore screenshots.
 
