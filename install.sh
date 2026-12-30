@@ -523,6 +523,9 @@ setup_desktop() {
 	install_ego_extension hide-cursor@elcste.com
 	install_ego_extension gsconnect@andyholmes.github.io
 	install_ego_extension caffeine@patapon.info
+	# Both laptops work with the lid closed on an external screen: GNOME has no
+	# brightness slider for it, this extension adds one.
+	install_ego_extension soft-brightness-plus@joelkitching.com
 	local ext_dir="$HOME/.local/share/gnome-shell/extensions"
 	mkdir -p "$ext_dir"
 	cp -r "$REPO_DIR/gnome/extensions/dock-keyboard-autohide@boris" "$ext_dir/"

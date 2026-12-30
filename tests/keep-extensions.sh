@@ -11,10 +11,10 @@ got="$(merge_lists "['saved@a', 'both@b']" "['both@b', 'local@c']")"
 [ "$got" = "['saved@a', 'both@b', 'local@c']" ] || fail "merge: $got"
 got="$(merge_lists "['saved@a']" "@as []")"
 [ "$got" = "['saved@a']" ] || fail "empty local list: $got"
-# Soft Brightness gave a double cursor and stacked sliders: never switch it on.
-if grep -q 'soft-brightness' "$repo/gnome/settings.ini" "$repo/install.sh"; then
-	fail "soft-brightness is back"
-fi
+# Soft Brightness is wanted on both laptops since 30 December 2026. With the lid
+# closed its slider exists only while use-backlight is false.
+grep -A1 '^\[org/gnome/shell/extensions/soft-brightness-plus\]' "$repo/gnome/settings.ini" \
+	| grep -qx 'use-backlight=false' || fail "soft-brightness would lose its slider"
 sed -n '/^setup_desktop() {/,/^}/p' "$repo/install.sh" | grep -q 'dconf dump / >' || fail "no backup before loading settings"
 body="$(sed -n '/^setup_desktop() {/,/^}/p' "$repo/install.sh")"
 # Every single write must already hold this machine's extensions and dock. A short
@@ -46,7 +46,7 @@ grep -qxF "favorite-apps=['my.desktop']" "$out" || fail "the dock is overwritten
 load_gnome_settings "$repo/gnome/settings.ini"
 [ "$(sed 1d "$out")" = "$(cat "$repo/gnome/settings.ini")" ] || fail "new machine: settings differ from the saved ones"
 # GSConnect has an open port, so it must also be installed and switched on.
-for ext in gsconnect@andyholmes.github.io caffeine@patapon.info; do
+for ext in gsconnect@andyholmes.github.io caffeine@patapon.info soft-brightness-plus@joelkitching.com; do
 	grep -q "install_ego_extension $ext" <<< "$body" || fail "$ext is not installed"
 	grep '^enabled-extensions=' "$repo/gnome/settings.ini" | grep -q "$ext" || fail "$ext is not switched on"
 done
