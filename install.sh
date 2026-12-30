@@ -507,6 +507,8 @@ setup_desktop() {
 
 	install_ego_extension hidetopbar@mathieu.bidon.ca
 	install_ego_extension hide-cursor@elcste.com
+	install_ego_extension gsconnect@andyholmes.github.io
+	install_ego_extension caffeine@patapon.info
 	local ext_dir="$HOME/.local/share/gnome-shell/extensions"
 	mkdir -p "$ext_dir"
 	cp -r "$REPO_DIR/gnome/extensions/dock-keyboard-autohide@boris" "$ext_dir/"
@@ -519,12 +521,22 @@ setup_desktop() {
 	# A copy of the current settings first, so this step can be undone:
 	#   dconf load / < ~/dconf-before-<date>.ini
 	dconf dump / > "$HOME/dconf-before-$STAMP.ini"
-	local had_on
+	# The dock too: apps.sh (step 8) has already settled its order.
+	local had_on had_dock
 	had_on="$(gsettings get org.gnome.shell enabled-extensions)"
+	had_dock="$(dconf read /org/gnome/shell/favorite-apps)"
 	dconf load / < "$REPO_DIR/gnome/settings.ini"
 	gsettings set org.gnome.shell enabled-extensions \
 		"$(merge_lists "$(gsettings get org.gnome.shell enabled-extensions)" "$had_on")"
+	if [ -n "$had_dock" ]; then
+		dconf write /org/gnome/shell/favorite-apps "$had_dock"
+	fi
 	info "GNOME settings loaded"
+
+	# "Link Up" icon: switches the shared clipboard (GSConnect) on.
+	install -D -m 755 "$REPO_DIR/linkup/link-up" "$HOME/.local/bin/link-up"
+	sed "s#^Exec=.*#Exec=$HOME/.local/bin/link-up#" "$REPO_DIR/linkup/link-up.desktop" > "$TMP_DIR/link-up.desktop"
+	install -D -m 644 "$TMP_DIR/link-up.desktop" "$HOME/.local/share/applications/link-up.desktop"
 
 	# Russian phonetic: ч on the ` key, ю on = (stock layout is the other way).
 	# An xkb-data update undoes this: run the script again.
@@ -569,6 +581,36 @@ setup_wifi() {
 	fi
 	printf '[connection]\nwifi.powersave = 2\n' | sudo tee "$conf" > /dev/null
 	info "wrote   $conf (takes effect after a reboot)"
+}
+
+# ------------------------------------------------- Legion hardware (test) ---
+
+setup_legion() {
+	[ "$ROLE" = "test" ] || return 0
+	local dir="$REPO_DIR/legion"
+
+	# A Bluetooth scan during Bluetooth playback makes the sound crackle; this
+	# small service quits GNOME Settings when its scan stays on.
+	install -D -m 755 "$dir/bt-scan-guard" "$HOME/.local/bin/bt-scan-guard"
+	install -D -m 644 "$dir/bt-scan-guard.service" "$HOME/.config/systemd/user/bt-scan-guard.service"
+	if systemctl --user daemon-reload 2>/dev/null; then
+		systemctl --user enable --now bt-scan-guard.service
+		info "bt-scan-guard is on"
+	else
+		warn "No user session here: later run  systemctl --user enable --now bt-scan-guard"
+	fi
+
+	# Its NVIDIA card is faulty: the free driver only waits for it at every boot.
+	local conf=/etc/modprobe.d/blacklist-nouveau.conf
+	if ! hostname | grep -qi y520; then
+		info "not the Legion Y520: nouveau stays allowed"
+	elif cmp -s "$dir/blacklist-nouveau.conf" "$conf"; then
+		info "ok      $conf"
+	else
+		sudo install -m 644 -o root -g root "$dir/blacklist-nouveau.conf" "$conf"
+		sudo update-initramfs -u -k all
+		info "wrote   $conf (takes effect after a reboot)"
+	fi
 }
 
 # ------------------------------------------------- camera (main machine) ---
@@ -728,6 +770,7 @@ main() {
 	setup_apps
 	setup_desktop
 	setup_wifi
+	setup_legion
 	setup_camera
 	setup_auto_upgrade
 	self_check

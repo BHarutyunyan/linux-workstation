@@ -1,0 +1,10 @@
+[Unit]
+Description=Stop Bluetooth scanning while playing Bluetooth audio
+After=pipewire.service
+
+[Service]
+ExecStart=%h/.local/bin/bt-scan-guard
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

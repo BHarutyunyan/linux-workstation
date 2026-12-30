@@ -18,4 +18,15 @@ if grep -q 'soft-brightness' "$repo/gnome/settings.ini" "$repo/install.sh"; then
 	fail "soft-brightness is back"
 fi
 sed -n '/^setup_desktop() {/,/^}/p' "$repo/install.sh" | grep -q 'dconf dump / >' || fail "no backup before loading settings"
+# The dock a machine already has must survive loading the settings.
+body="$(sed -n '/^setup_desktop() {/,/^}/p' "$repo/install.sh")"
+before="$(grep -n 'had_dock="' <<< "$body" | cut -d: -f1 || true)"
+load="$(grep -n 'dconf load / < "' <<< "$body" | cut -d: -f1)"
+after="$(grep -n 'dconf write /org/gnome/shell/favorite-apps ' <<< "$body" | cut -d: -f1 || true)"
+[ -n "$before" ] && [ -n "$after" ] && [ "$before" -lt "$load" ] && [ "$load" -lt "$after" ] || fail "the dock is overwritten"
+# GSConnect has an open port, so it must also be installed and switched on.
+for ext in gsconnect@andyholmes.github.io caffeine@patapon.info; do
+	grep -q "install_ego_extension $ext" <<< "$body" || fail "$ext is not installed"
+	grep '^enabled-extensions=' "$repo/gnome/settings.ini" | grep -q "$ext" || fail "$ext is not switched on"
+done
 echo PASS

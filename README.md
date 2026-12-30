@@ -69,7 +69,7 @@ cd ~ && wget -qO- https://github.com/BHarutyunyan/linux-workstation/archive/main
 | Role | Machine | Gets |
 |---|---|---|
 | `main` | ThinkPad E16, real data | n8n and Ollama on `127.0.0.1`, cloudflared, OpenVPN; no SSH server |
-| `test` | Lenovo Legion, training | SSH with keys only, Wi-Fi power saving off |
+| `test` | Lenovo Legion, training | SSH with keys only, Wi-Fi power saving off, a guard against Bluetooth crackling, no driver for its faulty NVIDIA card |
 
 - It asks for the sudo password once.
 - It is **safe to run again**: every step checks before it changes anything.
@@ -86,7 +86,7 @@ cd ~ && wget -qO- https://github.com/BHarutyunyan/linux-workstation/archive/main
 | 6 | n8n in Docker (`main`) | Published on `127.0.0.1:5678` only. Docker writes its own firewall rules and bypasses ufw, so the address is what keeps it private |
 | 7 | Ollama + `qwen2.5:1.5b` (`main`) | `OLLAMA_HOST=127.0.0.1:11434`; manual install without the CUDA libraries, runs on the CPU |
 | 8 | Apps | Brave, Claude, ChatGPT, Discord, Zoom from the vendors' own downloads; the rest from `apps.txt` through `apps.sh` |
-| 9 | GNOME + dual-boot | My keys, layouts (us, ru, am), theme, extensions; a "Windows" icon if Windows is installed |
+| 9 | GNOME + dual-boot | My keys, layouts (us, ru, am), theme, extensions (GSConnect and Caffeine too); a dock that is already set stays; a "Windows" icon if Windows is installed |
 | 10 | Daily updates | A systemd timer runs `apt upgrade` and `flatpak update` at the first start of each day (no password, no new packages removed, waits if apt is busy, retries without network) |
 | 11 | Self-check | Checks listening ports and firewall rules against the role and prints `CHECK` for anything unexpected |
 
@@ -132,6 +132,8 @@ dotfiles/                      bashrc, .bash_aliases, .vimrc, .vim/
 gnome/settings.ini             chosen GNOME settings (not a whole dconf dump)
 gnome/extensions/              my own GNOME extension
 dualboot/                      to-windows script and its icon
+linkup/                        the "Link Up" icon: shared clipboard on
+legion/                        Bluetooth guard and driver blacklist, only for the Legion
 camera/                        built-in camera settings, put back at boot, replug and wake-up
 windows/to-ubuntu-setup.ps1    Windows side of the switch
 docs/TESTS.md                  test results and screenshots

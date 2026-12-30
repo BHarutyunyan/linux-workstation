@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# link-up: включить общий буфер (GSConnect). Связь идёт через Tailscale.
+gnome-extensions enable gsconnect@andyholmes.github.io 2>/dev/null
+notify-send "Link Up" "GSConnect включён"
