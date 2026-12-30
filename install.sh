@@ -508,6 +508,15 @@ load_gnome_settings() {
 		{ print }' "$saved" | dconf load /
 }
 
+# Values that only one role has, for example gnome/settings-main.ini for the E16.
+# Loaded after the shared ones, so they win; a role without a file has none.
+load_role_settings() {
+	local own="$REPO_DIR/gnome/settings-$ROLE.ini"
+	[ -f "$own" ] || return 0
+	dconf load / < "$own"
+	info "own settings of the $ROLE machine loaded"
+}
+
 setup_desktop() {
 	step "9. GNOME: extensions, keys, layouts, theme, Windows icon"
 	if [ "$SKIP_DESKTOP" = "1" ]; then
@@ -537,6 +546,7 @@ setup_desktop() {
 	#   dconf load / < ~/dconf-before-<date>.ini
 	dconf dump / > "$HOME/dconf-before-$STAMP.ini"
 	load_gnome_settings "$REPO_DIR/gnome/settings.ini"
+	load_role_settings
 	info "GNOME settings loaded"
 
 	# "Link Up" icon: switches the shared clipboard (GSConnect) on.
