@@ -517,6 +517,34 @@ load_role_settings() {
 	info "own settings of the $ROLE machine loaded"
 }
 
+# "Enabled" is only a wish: an extension can be enabled and still not run (Soft
+# Brightness on the Legion, 30 December 2026). Ask GNOME for the state of each.
+check_extensions() {
+	local uuid state on bad=0
+	if [ "$SKIP_DESKTOP" = "1" ] || [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] \
+		|| ! command -v gnome-extensions > /dev/null; then
+		return 0
+	fi
+	on="$(dconf read /org/gnome/shell/enabled-extensions)"
+	echo "--- GNOME extensions that are switched on:"
+	while read -r uuid; do
+		[ -n "$uuid" ] || continue
+		# A description may hold a line "State:" too, the real one is the last.
+		state="$(LC_ALL=C gnome-extensions info "$uuid" 2> /dev/null \
+			| sed -n 's/^  State: //p' | tail -n 1 || true)"
+		case "$state" in
+			ACTIVE) ;;
+			"") warn "CHECK $uuid: GNOME does not see it yet; it starts after the next login"; bad=1 ;;
+			*) warn "CHECK $uuid: switched on, but it does not run ($state)"; bad=1 ;;
+		esac
+	done < <(merge_lists "${on:-[]}" | python3 -c 'import ast, sys; print(*ast.literal_eval(sys.stdin.read()), sep="\n")')
+	if [ "$bad" = "0" ]; then
+		info "PASS  every switched-on extension runs"
+	else
+		info "After a logout and login ask again:  gnome-extensions list --active"
+	fi
+}
+
 setup_desktop() {
 	step "9. GNOME: extensions, keys, layouts, theme, Windows icon"
 	if [ "$SKIP_DESKTOP" = "1" ]; then
@@ -831,6 +859,7 @@ main() {
 	setup_auto_upgrade
 	self_check
 	step "Done"
+	check_extensions   # last, so GNOME has had time to switch something off
 	if [ -e /var/run/reboot-required ]; then
 		warn "A reboot is recommended (see /var/run/reboot-required.pkgs)."
 	fi
