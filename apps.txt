@@ -33,6 +33,3 @@ apt      shim-signed
 apt      v4l-utils
 apt      vlc
 apt      wl-clipboard
-
-# keyboard and mouse sharing between the laptops
-flatpak  org.deskflow.deskflow

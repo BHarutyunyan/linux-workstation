@@ -22,7 +22,7 @@ cd ~ && wget -qO- https://github.com/BHarutyunyan/linux-workstation/archive/main
 | Role | Machine | Gets |
 |---|---|---|
 | `main` | ThinkPad E16, real data | n8n and Ollama on `127.0.0.1`, cloudflared, OpenVPN; no SSH server |
-| `test` | Lenovo Legion, training | SSH with keys only, Deskflow server for the home network, Wi-Fi power saving off |
+| `test` | Lenovo Legion, training | SSH with keys only, Wi-Fi power saving off |
 - It asks for the sudo password once.
 - It is **safe to run again**: every step checks before it changes anything.
 
@@ -32,7 +32,7 @@ cd ~ && wget -qO- https://github.com/BHarutyunyan/linux-workstation/archive/main
 |---|---|---|
 | 1 | System update, basic tools | Updates first |
 | 2 | My `bashrc`, `.bash_aliases`, Vim, git | Linked from this repo; old files kept as `.bak-<date>`, never deleted |
-| 3 | ufw firewall | Deny all incoming. SSH (22) if installed; GSConnect (1714–1764) and, on `test`, Deskflow (24800) from the home subnet only |
+| 3 | Tailscale, ufw firewall | Every network counts as untrusted, home included. Deny all incoming; GSConnect (1714–1764) and SSH (22, if installed) only on the `tailscale0` interface. Tailscale's signing key is checked against a saved checksum |
 | 4 | SSH (`test`) | Keys from `github.com/BHarutyunyan.keys`; passwords and root login off; `sshd -t` checks the config before restart; if no key is found, passwords stay on (no lockout) |
 | 5 | Docker | I am not in the `docker` group: membership equals root |
 | 6 | n8n in Docker (`main`) | Published on `127.0.0.1:5678` only. Docker writes its own firewall rules and bypasses ufw, so the address is what keeps it private |
@@ -47,7 +47,7 @@ Ubuntu sets the battery charge limit itself, so the script no longer does.
 On the main machine n8n listens on `127.0.0.1`, and I publish it on purpose through a Cloudflare
 Tunnel behind Cloudflare Access. The tunnel is set up by hand and is not part of this script.
 
-After it finishes: log out and in (extensions), then `gh auth login` and `gh auth setup-git`.
+After it finishes: log out and in (extensions), `sudo tailscale up` (sign in), then `gh auth login` and `gh auth setup-git`.
 
 ## Same apps and dock on both laptops
 
