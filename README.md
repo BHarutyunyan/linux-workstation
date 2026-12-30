@@ -48,7 +48,7 @@ opened later, on purpose, for GSConnect and Deskflow:
 - The run of 30 December was on the same machine, so it was a repeat too. `DRY_RUN` was not used in it.
 - The scan was made from inside the home network, so it cannot show that 1714–1764 and 24800 are
   closed to other networks. That limit comes from the firewall rules (see the self-check in the test log).
-- The main laptop's role was checked one part at a time, not end to end.
+- The main laptop's role ran end to end on 30 December, but on a laptop that already had everything, not on a clean one.
 - The firewall step was tested on its own with a fake `sudo`. The step that installs Tailscale has not been run from this script
   on a real machine (both laptops got Tailscale from a separate script), only with a fake `sudo`.
 
@@ -86,7 +86,7 @@ cd ~ && wget -qO- https://github.com/BHarutyunyan/linux-workstation/archive/main
 | 6 | n8n in Docker (`main`) | Published on `127.0.0.1:5678` only. Docker writes its own firewall rules and bypasses ufw, so the address is what keeps it private |
 | 7 | Ollama + `qwen2.5:1.5b` (`main`) | `OLLAMA_HOST=127.0.0.1:11434`; manual install without the CUDA libraries, runs on the CPU |
 | 8 | Apps | Brave, Claude, ChatGPT, Discord, Zoom from the vendors' own downloads; the rest from `apps.txt` through `apps.sh` |
-| 9 | GNOME + dual-boot | My keys, layouts (us, ru, am), theme, extensions (GSConnect, Caffeine and Soft Brightness too); a dock that is already set stays; with a fingerprint reader the login screen asks for the password at once; a "Windows" icon if Windows is installed |
+| 9 | GNOME + dual-boot | My keys, layouts (us, ru, am), theme, extensions (GSConnect, Caffeine and Soft Brightness too); a dock that is already set stays; the main laptop keeps its own sleep time and top bar; with a fingerprint reader the login screen asks for the password at once; a "Windows" icon if Windows is installed |
 | 10 | Daily updates | A systemd timer runs `apt upgrade` and `flatpak update` at the first start of each day (no password, no new packages removed, waits if apt is busy, retries without network) |
 | 11 | Self-check | Checks listening ports and firewall rules against the role and prints `CHECK` for anything unexpected |
 
@@ -130,6 +130,7 @@ install.sh                     the one command
 apps.sh, apps.txt              extra apps: one list for all my machines
 dotfiles/                      bashrc, .bash_aliases, .vimrc, .vim/
 gnome/settings.ini             chosen GNOME settings (not a whole dconf dump)
+gnome/settings-main.ini        the few values only the main laptop has
 gnome/extensions/              my own GNOME extension
 dualboot/                      to-windows script and its icon
 linkup/                        the "Link Up" icon: shared clipboard on

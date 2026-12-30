@@ -123,3 +123,12 @@ was changed afterwards to give the same result and was run end to end on the Leg
 
 Tailscale puts its own rule in front of ufw, so ufw does not filter traffic between my own devices:
 anything that listens on all addresses can be reached from them.
+
+## Main machine (E16), full run, 30 December 2026, commit `63617c3`
+
+The first end-to-end run of the `main` role, on a laptop that was already set up by hand. It took about
+a minute and ended with `Done`; both self-checks said `PASS`, n8n answered HTTP 200, and the login step
+said `ok` because the change was already there. The dock and the extensions stayed as they were.
+
+Found: two GNOME values went back to the shared ones (sleep on mains power, how hard to press for the top
+bar). They now live in `gnome/settings-main.ini`; `tests/role-settings.sh` fails if the main machine loses them.
