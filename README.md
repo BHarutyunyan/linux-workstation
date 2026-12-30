@@ -50,7 +50,7 @@ opened later, on purpose, for GSConnect and Deskflow:
   closed to other networks. That limit comes from the firewall rules (see the self-check in the test log).
 - The main laptop's role was checked one part at a time, not end to end.
 - The firewall step was tested on its own with a fake `sudo`. The step that installs Tailscale has not been run from this script
-  (both laptops got Tailscale from a separate script), and there has been no full run or full port scan since.
+  on a real machine (both laptops got Tailscale from a separate script), only with a fake `sudo`.
 
 **Backups** are the second half of this work: [laptopguard](https://github.com/BHarutyunyan/laptopguard#proof), with restore screenshots.
 

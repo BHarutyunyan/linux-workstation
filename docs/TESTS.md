@@ -118,3 +118,8 @@ was changed afterwards to give the same result and was run end to end on the Leg
 | Firewall rules | `ufw status verbose` on both | **PASS** – 1714–1764 only `on tailscale0`; 22 on the Legion only `on tailscale0`; 24800 has no rule |
 | SSH on the Legion | TCP connection to 22 on the home address and on the Tailscale address; key login | **PASS** – home address: no answer; Tailscale: login works |
 | `install.sh` firewall step | `tests/tailscale-ports.sh` (the real functions with a fake `sudo`) | **PASS** |
+| Full run of `install.sh` on the Legion | Role `test`, on the already set up machine | **PASS** – reached Done; one extension went off, fixed afterwards (see "Problems found while testing") |
+| All 65,535 TCP ports of the Legion after that run | `nmap -Pn -p-` from the main laptop | **PASS** – home address: no port answers; Tailscale address: 22, 1716 and one port of Tailscale itself |
+
+Tailscale puts its own rule in front of ufw, so ufw does not filter traffic between my own devices:
+anything that listens on all addresses can be reached from them.
