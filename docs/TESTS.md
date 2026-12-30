@@ -65,6 +65,7 @@ qwen2.5:1.5b    65ec06548149    986 MB    2 minutes ago
 | Claude app: "Hardware acceleration disabled" | Intel + NVIDIA laptop after a graphics stack update, before reboot | Reboot; not caused by the script |
 | Russian phonetic layout: `ю` and `ч` were on the wrong keys for me | Stock `ru(phonetic)` puts `ю` on the `` ` `` key and `ч` on `=` | Script swaps the two keys with `sed`, only inside the `phonetic` section of `/usr/share/X11/xkb/symbols/ru`; keeps `ru.bak-<date>`; skips if already done. An `xkb-data` update undoes it: run the script again |
 | Soft Brightness Plus stopped working after the script ran | Script sets the whole `enabled-extensions` list, so extensions not in it were switched off | Added `soft-brightness-plus@joelkitching.com` to the list |
+| Soft Brightness was listed as on but did not work after the run of 30 December | The settings were loaded with the short saved list first and the full list was put back a moment later; GNOME switched the extension off in between | `load_gnome_settings` merges the lists before one single load. Repeated on the Legion: all extensions stayed active |
 | Dock flickered over maximized apps (Deezer, Firefox) when the top bar was hidden | GNOME "unredirect": a window covering the whole screen skips the compositor, and the dock kept switching this on and off. Found by turning extensions off one by one: Hide Top Bar was the trigger | My dock extension calls `global.compositor.disable_unredirect()` on enable and `enable_unredirect()` on disable |
 
 ## Honest limits
@@ -108,7 +109,7 @@ A repeat run on an already set up machine, not a fresh install.
 
 Every network now counts as untrusted, home included. Tailscale was installed on both laptops,
 GSConnect was moved to it and Deskflow was removed. This was done by a separate script; `install.sh`
-was changed afterwards to give the same result and **has not been run end to end since**.
+was changed afterwards to give the same result and was run end to end on the Legion the same day.
 
 | Test | How | Result |
 |---|---|---|
@@ -117,3 +118,8 @@ was changed afterwards to give the same result and **has not been run end to end
 | Firewall rules | `ufw status verbose` on both | **PASS** – 1714–1764 only `on tailscale0`; 22 on the Legion only `on tailscale0`; 24800 has no rule |
 | SSH on the Legion | TCP connection to 22 on the home address and on the Tailscale address; key login | **PASS** – home address: no answer; Tailscale: login works |
 | `install.sh` firewall step | `tests/tailscale-ports.sh` (the real functions with a fake `sudo`) | **PASS** |
+| Full run of `install.sh` on the Legion | Role `test`, on the already set up machine | **PASS** – reached Done; one extension went off, fixed afterwards (see "Problems found while testing") |
+| All 65,535 TCP ports of the Legion after that run | `nmap -Pn -p-` from the main laptop | **PASS** – home address: no port answers; Tailscale address: 22, 1716 and one port of Tailscale itself |
+
+Tailscale puts its own rule in front of ufw, so ufw does not filter traffic between my own devices:
+anything that listens on all addresses can be reached from them.

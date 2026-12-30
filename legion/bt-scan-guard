@@ -1,0 +1,23 @@
+#!/bin/bash
+# Quits GNOME Settings when its Bluetooth scan stays on (~30 s) while
+# audio is playing over Bluetooth, because the scan makes it crackle.
+scanning() {
+  [ "$(busctl --system get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Discovering 2>/dev/null)" = "b true" ]
+}
+bt_playing() {
+  pw-dump 2>/dev/null | python3 -c '
+import json, sys
+def hit(o):
+    i = o.get("info") or {}
+    p = i.get("props") or {}
+    return i.get("state") == "running" and str(p.get("node.name", "")).startswith("bluez_output")
+sys.exit(0 if any(hit(o) for o in json.load(sys.stdin)) else 1)' 2>/dev/null
+}
+count=0
+while sleep 10; do
+  if scanning && bt_playing; then count=$((count + 1)); else count=0; fi
+  if [ "$count" -ge 3 ]; then
+    pkill -u "$(id -u)" -x gnome-control-c && echo "Scan during Bluetooth playback: quit GNOME Settings"
+    count=0
+  fi
+done

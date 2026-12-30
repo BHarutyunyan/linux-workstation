@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Link Up
+Comment=Общий буфер обмена (GSConnect через Tailscale)
+Exec=link-up
+Icon=edit-paste
+Terminal=false
+Categories=Utility;
+

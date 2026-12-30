@@ -494,6 +494,20 @@ lists = [ast.literal_eval(a.replace("@as ", "")) for a in sys.argv[1:]]
 print(list(dict.fromkeys(x for one in lists for x in one)))' "$@"
 }
 
+# Load the saved settings, but keep the extensions and the dock this machine has.
+# The lists are merged before the load, not repaired after it: even a moment with
+# a shorter list makes GNOME switch extensions off, and not all of them come back.
+load_gnome_settings() {
+	local saved="$1" had_on had_dock merged
+	had_on="$(dconf read /org/gnome/shell/enabled-extensions)"
+	had_dock="$(dconf read /org/gnome/shell/favorite-apps)"
+	merged="$(merge_lists "${had_on:-[]}" "$(sed -n 's/^enabled-extensions=//p' "$saved")")"
+	NEW_EXT="$merged" NEW_DOCK="$had_dock" awk '
+		/^enabled-extensions=/ { print "enabled-extensions=" ENVIRON["NEW_EXT"]; next }
+		/^favorite-apps=/ && ENVIRON["NEW_DOCK"] != "" { print "favorite-apps=" ENVIRON["NEW_DOCK"]; next }
+		{ print }' "$saved" | dconf load /
+}
+
 setup_desktop() {
 	step "9. GNOME: extensions, keys, layouts, theme, Windows icon"
 	if [ "$SKIP_DESKTOP" = "1" ]; then
@@ -507,6 +521,11 @@ setup_desktop() {
 
 	install_ego_extension hidetopbar@mathieu.bidon.ca
 	install_ego_extension hide-cursor@elcste.com
+	install_ego_extension gsconnect@andyholmes.github.io
+	install_ego_extension caffeine@patapon.info
+	# Both laptops work with the lid closed on an external screen: GNOME has no
+	# brightness slider for it, this extension adds one.
+	install_ego_extension soft-brightness-plus@joelkitching.com
 	local ext_dir="$HOME/.local/share/gnome-shell/extensions"
 	mkdir -p "$ext_dir"
 	cp -r "$REPO_DIR/gnome/extensions/dock-keyboard-autohide@boris" "$ext_dir/"
@@ -514,17 +533,16 @@ setup_desktop() {
 
 	# Only chosen sections, never a whole "dconf dump": that would carry
 	# E16-only things (screen scale, recent folders) to this machine.
-	# Loading replaces the whole list of switched-on extensions, so remember
-	# what this machine had on and put it back.
 	# A copy of the current settings first, so this step can be undone:
 	#   dconf load / < ~/dconf-before-<date>.ini
 	dconf dump / > "$HOME/dconf-before-$STAMP.ini"
-	local had_on
-	had_on="$(gsettings get org.gnome.shell enabled-extensions)"
-	dconf load / < "$REPO_DIR/gnome/settings.ini"
-	gsettings set org.gnome.shell enabled-extensions \
-		"$(merge_lists "$(gsettings get org.gnome.shell enabled-extensions)" "$had_on")"
+	load_gnome_settings "$REPO_DIR/gnome/settings.ini"
 	info "GNOME settings loaded"
+
+	# "Link Up" icon: switches the shared clipboard (GSConnect) on.
+	install -D -m 755 "$REPO_DIR/linkup/link-up" "$HOME/.local/bin/link-up"
+	sed "s#^Exec=.*#Exec=$HOME/.local/bin/link-up#" "$REPO_DIR/linkup/link-up.desktop" > "$TMP_DIR/link-up.desktop"
+	install -D -m 644 "$TMP_DIR/link-up.desktop" "$HOME/.local/share/applications/link-up.desktop"
 
 	# Russian phonetic: ч on the ` key, ю on = (stock layout is the other way).
 	# An xkb-data update undoes this: run the script again.
@@ -569,6 +587,75 @@ setup_wifi() {
 	fi
 	printf '[connection]\nwifi.powersave = 2\n' | sudo tee "$conf" > /dev/null
 	info "wrote   $conf (takes effect after a reboot)"
+}
+
+# ------------------------------------------------- Legion hardware (test) ---
+
+setup_legion() {
+	[ "$ROLE" = "test" ] || return 0
+	local dir="$REPO_DIR/legion"
+
+	# A Bluetooth scan during Bluetooth playback makes the sound crackle; this
+	# small service quits GNOME Settings when its scan stays on.
+	install -D -m 755 "$dir/bt-scan-guard" "$HOME/.local/bin/bt-scan-guard"
+	install -D -m 644 "$dir/bt-scan-guard.service" "$HOME/.config/systemd/user/bt-scan-guard.service"
+	if systemctl --user daemon-reload 2>/dev/null; then
+		systemctl --user enable --now bt-scan-guard.service
+		info "bt-scan-guard is on"
+	else
+		warn "No user session here: later run  systemctl --user enable --now bt-scan-guard"
+	fi
+
+	# Its NVIDIA card is faulty: the free driver only waits for it at every boot.
+	local conf=/etc/modprobe.d/blacklist-nouveau.conf
+	if ! hostname | grep -qi y520; then
+		info "not the Legion Y520: nouveau stays allowed"
+	elif cmp -s "$dir/blacklist-nouveau.conf" "$conf"; then
+		info "ok      $conf"
+	else
+		sudo install -m 644 -o root -g root "$dir/blacklist-nouveau.conf" "$conf"
+		sudo update-initramfs -u -k all
+		info "wrote   $conf (takes effect after a reboot)"
+	fi
+}
+
+# ------------------------------------------------- login screen ---
+
+# With a fingerprint reader, common-auth waits up to 10 seconds for a finger before
+# it asks for the password. The login screen already runs the reader on its own
+# (gdm-fingerprint), so its password field only froze. sudo keeps the fingerprint.
+setup_login() {
+	local dir="${PAM_DIR:-/etc/pam.d}" new
+	local rules="$dir/gdm-password" common="$dir/common-auth"
+	if [ ! -f "$rules" ] || ! grep -q '^auth.*pam_fprintd' "$common"; then
+		info "no fingerprint login here: login screen unchanged"
+		return 0
+	fi
+	if grep -q '^# linux-workstation: password without the fingerprint wait' "$rules"; then
+		info "ok      login screen asks for the password at once"
+		return 0
+	fi
+	# The other rules count how many lines to skip, so the reader's line may only
+	# go when it is the first one.
+	if ! grep -v '^#' "$common" | grep -m 1 '^auth' | grep -q pam_fprintd \
+		|| ! grep -qx '@include common-auth' "$rules" \
+		|| ! grep '^auth' "$common" | grep -q 'pam_unix.so'; then
+		warn "login rules are not the ones I know: login screen unchanged"
+		return 0
+	fi
+	new="$TMP_DIR/gdm-password"
+	awk -v common="$common" '
+		$0 == "@include common-auth" {
+			print "# linux-workstation: password without the fingerprint wait (common-auth minus pam_fprintd)"
+			while ((getline line < common) > 0)
+				if (line ~ /^auth/ && line !~ /pam_fprintd/) print line
+			next
+		}
+		{ print }' "$rules" > "$new"
+	# Not into pam.d itself: every file there counts as a login service.
+	sudo install -m 644 -o root -g root "$rules" "${PAM_BACKUP_DIR:-/var/backups}/gdm-password.before-$STAMP"
+	sudo install -m 644 -o root -g root "$new" "$rules"
+	info "login screen asks for the password at once (the finger still works)"
 }
 
 # ------------------------------------------------- camera (main machine) ---
@@ -728,6 +815,8 @@ main() {
 	setup_apps
 	setup_desktop
 	setup_wifi
+	setup_legion
+	setup_login
 	setup_camera
 	setup_auto_upgrade
 	self_check
