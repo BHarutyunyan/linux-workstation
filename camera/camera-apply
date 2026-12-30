@@ -1,0 +1,30 @@
+#!/bin/sh
+# camera-apply: put the saved webcam settings back. Webcams forget their
+# settings when they power off (boot, sleep, replug); this runs at those moments:
+#   udev  (camera appears)  -> /etc/udev/rules.d/90-camera-settings.rules
+#   sleep (after resume)    -> /usr/lib/systemd/system-sleep/camera-apply
+# Settings: /etc/camera-settings.conf, one "control=value" per line, auto
+# switches first (a value is ignored while its auto mode is on).
+# Root-owned in /usr/local/sbin: root runs it, so only root may edit it.
+CONF=/etc/camera-settings.conf
+[ -r "$CONF" ] || exit 0
+dev="${1:-}"
+if [ -z "$dev" ]; then
+	for v in /sys/class/video4linux/video*; do
+		[ "$(cat "$v/index" 2>/dev/null)" = 0 ] || continue
+		case "$(cat "$v/name" 2>/dev/null)" in *": Integrated C"*) ;; *) continue ;; esac
+		dev="${v##*/}"
+		break
+	done
+fi
+[ -n "$dev" ] || exit 0
+# The saved values fit only the built-in colour camera. On another webcam the same
+# numbers mean something else (2026-12-23: a USB webcam turned yellow), so skip it.
+case "$(cat "/sys/class/video4linux/$dev/name" 2>/dev/null)" in *": Integrated C"*) ;; *) exit 0 ;; esac
+sleep 2   # give the camera a moment to wake up
+while IFS='=' read -r key value; do
+	case "$key" in ''|\#*) continue ;; esac
+	value="${value%% *}"   # "3 (Aperture Priority Mode)" -> "3"
+	/usr/bin/v4l2-ctl -d "/dev/$dev" -c "$key=$value" 2>/dev/null
+done < "$CONF"
+exit 0

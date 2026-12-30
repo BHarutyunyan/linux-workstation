@@ -1,0 +1,3 @@
+#!/bin/sh
+# After waking from sleep, put the saved webcam settings back.
+case "$1" in post) /usr/local/sbin/camera-apply & ;; esac

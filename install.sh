@@ -6,8 +6,8 @@
 # layouts, theme, extensions). Each machine also gets its role:
 #     main  (ThinkPad E16)  n8n in Docker and Ollama with a small local model,
 #                           both listening only on this machine; no SSH server
-#     test  (Lenovo Legion) SSH key-only login, Deskflow server for the home
-#                           network, Wi-Fi power saving off
+#     test  (Lenovo Legion) SSH key-only login, Wi-Fi power saving off
+# GSConnect (shared clipboard) and SSH are reachable only through Tailscale.
 #
 # One command on a fresh machine (wget and tar are there from the start;
 # git and curl are not), run as your normal user from the home folder:
@@ -20,7 +20,8 @@
 #     GITHUB_USER=name   whose public SSH keys to trust   (default BHarutyunyan)
 #     ROLE=main|test     what this machine is for         (default from hostname)
 #     ENABLE_SSH=1|0     install the SSH server           (default: test yes, main no)
-#     LAN_SUBNET=a.b.c.0/24  my home network              (default 192.168.15.0/24)
+#     LAN_SUBNET=a.b.c.0/24  home network whose old firewall rules are removed
+#                                                         (default 192.168.15.0/24)
 #     OLLAMA_MODEL=name  which model to download          (default qwen2.5:1.5b)
 #     GIT_EMAIL=address  git commit email; skipped if empty
 #     SKIP_APPS=1        skip desktop apps (faster test runs)
@@ -210,34 +211,67 @@ setup_packages() {
 	fi
 }
 
-# ------------------------------------------------------------- 3. firewall ---
+# ------------------------------------------------- 3. Tailscale and firewall ---
 
-# Open $1/$2 to the home network only. An older "from anywhere" rule for the
-# same port is removed first, IPv4 and IPv6.
-allow_from_home() {
+# Tailscale (a private encrypted network between my own devices) from its own
+# apt source. The signing key must be the one I checked on 30 December 2026.
+TAILSCALE_KEY_SHA256="3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39"
+
+setup_tailscale() {
+	step "3. Tailscale: private network between my own devices"
+	local keyring=/usr/share/keyrings/tailscale-archive-keyring.gpg
+	if is_installed tailscale; then
+		info "ok      tailscale"
+	else
+		curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/resolute.noarmor.gpg -o "$TMP_DIR/tailscale.gpg"
+		echo "$TAILSCALE_KEY_SHA256  $TMP_DIR/tailscale.gpg" | sha256sum -c - > /dev/null \
+			|| die "The Tailscale signing key is not the one I checked. Nothing was installed from it."
+		sudo install -m 644 "$TMP_DIR/tailscale.gpg" "$keyring"
+		echo "deb [signed-by=$keyring] https://pkgs.tailscale.com/stable/ubuntu resolute main" \
+			| sudo tee /etc/apt/sources.list.d/tailscale.list > /dev/null
+		sudo apt-get update -q
+		apt_install tailscale
+	fi
+	sudo systemctl enable --now tailscaled
+	if ! tailscale ip -4 > /dev/null 2>&1; then
+		warn "Tailscale is not signed in. After this script run:  sudo tailscale up"
+	fi
+}
+
+# Open $1/$2 on the Tailscale interface only. Older rules for the same port,
+# "from anywhere" and "from the home network", are removed (IPv4 and IPv6).
+allow_from_tailscale() {
+	local port="$1" proto="$2"
+	sudo ufw allow in on tailscale0 to any port "$port" proto "$proto"
+	close_port "$port" "$proto"
+}
+
+close_port() {
 	local port="$1" proto="$2"
 	sudo ufw delete allow "$port/$proto" > /dev/null 2>&1 || true
-	sudo ufw allow from "$LAN_SUBNET" to any port "$port" proto "$proto"
+	sudo ufw delete allow from "$LAN_SUBNET" to any port "$port" proto "$proto" > /dev/null 2>&1 || true
 }
 
 setup_firewall() {
-	step "3. Firewall (ufw): block all incoming; a few ports for the home network"
+	step "3. Firewall (ufw): block all incoming; GSConnect and SSH only through Tailscale"
 	apt_install ufw
 	sudo ufw status numbered | tee "$HOME/ufw-before-$STAMP.txt" > /dev/null
 	sudo ufw default deny incoming
 	sudo ufw default allow outgoing
 	if [ "$ENABLE_SSH" = "1" ]; then
-		sudo ufw allow 22/tcp
+		sudo ufw allow in on tailscale0 to any port 22 proto tcp
+		# Close SSH to other networks only when Tailscale works: no lockout.
+		if tailscale ip -4 > /dev/null 2>&1; then
+			close_port 22 tcp
+		else
+			warn "Tailscale is not signed in: older SSH rules stay. Run  sudo tailscale up,  then this script again."
+		fi
 	fi
-	# GSConnect (phone link), both laptops.
-	allow_from_home 1714:1764 tcp
-	allow_from_home 1714:1764 udp
-	# Deskflow (one keyboard and mouse): only the server, the Legion, listens.
-	if [ "$ROLE" = "test" ]; then
-		allow_from_home 24800 tcp
-	else
-		sudo ufw delete allow 24800/tcp > /dev/null 2>&1 || true
-	fi
+	# GSConnect (shared clipboard), both laptops.
+	allow_from_tailscale 1714:1764 tcp
+	allow_from_tailscale 1714:1764 udp
+	# Deskflow was removed on 30 December 2026: a USB switch does its job.
+	close_port 24800 tcp
 	sudo ufw --force enable
 }
 
@@ -537,6 +571,30 @@ setup_wifi() {
 	info "wrote   $conf (takes effect after a reboot)"
 }
 
+# ------------------------------------------------- camera (main machine) ---
+
+# The built-in camera forgets its settings at every power-off. These files put
+# them back at boot, on replug and after sleep. Root runs them, so root owns them.
+setup_camera() {
+	[ "$ROLE" = "main" ] || return 0
+	if ! grep -qs ": Integrated C" /sys/class/video4linux/*/name; then
+		info "no built-in colour camera here: no camera settings"
+		return 0
+	fi
+	local dir="$REPO_DIR/camera"
+	# Settings tuned on this machine win over the saved ones.
+	if [ -f /etc/camera-settings.conf ]; then
+		info "ok      /etc/camera-settings.conf (kept as it is)"
+	else
+		sudo install -m 644 -o root -g root "$dir/camera-settings.conf" /etc/camera-settings.conf
+	fi
+	sudo install -m 755 -o root -g root "$dir/camera-apply" /usr/local/sbin/camera-apply
+	sudo install -m 755 -o root -g root "$dir/camera-apply.sleep" /usr/lib/systemd/system-sleep/camera-apply
+	sudo install -m 644 -o root -g root "$dir/90-camera-settings.rules" /etc/udev/rules.d/90-camera-settings.rules
+	sudo udevadm control --reload
+	info "installed the camera settings (used from the next start)"
+}
+
 # ---------------------------------------------------- 10. daily updates ---
 
 setup_auto_upgrade() {
@@ -596,7 +654,6 @@ EOF
 port_expected() {
 	local port="$1"
 	if [ "$port" = "22" ] && [ "$ENABLE_SSH" = "1" ]; then return 0; fi
-	if [ "$port" = "24800" ] && [ "$ROLE" = "test" ]; then return 0; fi
 	[ "$port" -ge 1714 ] && [ "$port" -le 1764 ]
 }
 
@@ -607,7 +664,7 @@ self_check() {
 	echo "--- TCP ports listening outside localhost:"
 	local exposed
 	exposed="$(sudo ss -Htln | awk '{print $4}' \
-		| grep -vE '^(127\.|\[::1\]|\[::ffff:127\.)' \
+		| grep -vE '^(127\.|\[::1\]|\[::ffff:127\.)|%tailscale0:' \
 		| sed 's/.*://' | sort -un | tr '\n' ' ' || true)"
 	for port in $exposed; do
 		port_expected "$port" || unexpected="$unexpected $port"
@@ -620,11 +677,11 @@ self_check() {
 
 	echo "--- Firewall:"
 	sudo ufw status verbose
-	open_rules="$(sudo ufw status | grep -E '^(24800|1714:1764)/' | grep -E 'Anywhere' || true)"
+	open_rules="$(sudo ufw status | grep -E '^(22|24800|1714:1764)/' | grep -v ' on tailscale0 ' || true)"
 	if [ -z "$open_rules" ]; then
-		info "PASS  Deskflow and GSConnect are not open to other networks"
+		info "PASS  SSH and GSConnect are open only through Tailscale, Deskflow is closed"
 	else
-		warn "CHECK open to any network:"
+		warn "CHECK open outside Tailscale:"
 		printf '%s\n' "$open_rules"
 	fi
 
@@ -662,6 +719,7 @@ main() {
 		return 0
 	fi
 	setup_terminal
+	setup_tailscale
 	setup_firewall
 	setup_ssh
 	setup_docker
@@ -670,6 +728,7 @@ main() {
 	setup_apps
 	setup_desktop
 	setup_wifi
+	setup_camera
 	setup_auto_upgrade
 	self_check
 	step "Done"
@@ -677,6 +736,7 @@ main() {
 		warn "A reboot is recommended (see /var/run/reboot-required.pkgs)."
 	fi
 	info "Log out and back in once, so GNOME turns on the extensions."
+	info "Then: sudo tailscale up (if not signed in); in GSConnect connect to the other laptop's Tailscale address."
 	info "Then: gh auth login, gh auth setup-git (git uses gh, no token in a plain file)."
 }
 

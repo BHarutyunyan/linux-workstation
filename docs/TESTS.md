@@ -104,3 +104,16 @@ A repeat run on an already set up machine, not a fresh install.
 | Open ports | `nmap -Pn -p-` from the main laptop, on the home network | 22, 1716 (GSConnect), 24800 (Deskflow), as expected. The scan is from inside the subnet, so the home-only limit is shown by the firewall rules, not by the scan |
 | SSH password | Login with the key turned off | **PASS** – `Permission denied (publickey)`; key login works |
 
+## Tailscale only, 30 December 2026
+
+Every network now counts as untrusted, home included. Tailscale was installed on both laptops,
+GSConnect was moved to it and Deskflow was removed. This was done by a separate script; `install.sh`
+was changed afterwards to give the same result and **has not been run end to end since**.
+
+| Test | How | Result |
+|---|---|---|
+| Old ports from the home network | TCP connection to 1716 and 24800 on the home address, from each laptop to the other | **PASS** – no answer, both directions |
+| GSConnect through Tailscale | TCP connection to 1716 on the Tailscale address, both directions; `ss -tnp` | **PASS** – open, and the live connection uses it |
+| Firewall rules | `ufw status verbose` on both | **PASS** – 1714–1764 only `on tailscale0`; 22 on the Legion only `on tailscale0`; 24800 has no rule |
+| SSH on the Legion | TCP connection to 22 on the home address and on the Tailscale address; key login | **PASS** – home address: no answer; Tailscale: login works |
+| `install.sh` firewall step | `tests/tailscale-ports.sh` (the real functions with a fake `sudo`) | **PASS** |
