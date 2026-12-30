@@ -494,6 +494,20 @@ lists = [ast.literal_eval(a.replace("@as ", "")) for a in sys.argv[1:]]
 print(list(dict.fromkeys(x for one in lists for x in one)))' "$@"
 }
 
+# Load the saved settings, but keep the extensions and the dock this machine has.
+# The lists are merged before the load, not repaired after it: even a moment with
+# a shorter list makes GNOME switch extensions off, and not all of them come back.
+load_gnome_settings() {
+	local saved="$1" had_on had_dock merged
+	had_on="$(dconf read /org/gnome/shell/enabled-extensions)"
+	had_dock="$(dconf read /org/gnome/shell/favorite-apps)"
+	merged="$(merge_lists "${had_on:-[]}" "$(sed -n 's/^enabled-extensions=//p' "$saved")")"
+	NEW_EXT="$merged" NEW_DOCK="$had_dock" awk '
+		/^enabled-extensions=/ { print "enabled-extensions=" ENVIRON["NEW_EXT"]; next }
+		/^favorite-apps=/ && ENVIRON["NEW_DOCK"] != "" { print "favorite-apps=" ENVIRON["NEW_DOCK"]; next }
+		{ print }' "$saved" | dconf load /
+}
+
 setup_desktop() {
 	step "9. GNOME: extensions, keys, layouts, theme, Windows icon"
 	if [ "$SKIP_DESKTOP" = "1" ]; then
@@ -516,21 +530,10 @@ setup_desktop() {
 
 	# Only chosen sections, never a whole "dconf dump": that would carry
 	# E16-only things (screen scale, recent folders) to this machine.
-	# Loading replaces the whole list of switched-on extensions, so remember
-	# what this machine had on and put it back.
 	# A copy of the current settings first, so this step can be undone:
 	#   dconf load / < ~/dconf-before-<date>.ini
 	dconf dump / > "$HOME/dconf-before-$STAMP.ini"
-	# The dock too: apps.sh (step 8) has already settled its order.
-	local had_on had_dock
-	had_on="$(gsettings get org.gnome.shell enabled-extensions)"
-	had_dock="$(dconf read /org/gnome/shell/favorite-apps)"
-	dconf load / < "$REPO_DIR/gnome/settings.ini"
-	gsettings set org.gnome.shell enabled-extensions \
-		"$(merge_lists "$(gsettings get org.gnome.shell enabled-extensions)" "$had_on")"
-	if [ -n "$had_dock" ]; then
-		dconf write /org/gnome/shell/favorite-apps "$had_dock"
-	fi
+	load_gnome_settings "$REPO_DIR/gnome/settings.ini"
 	info "GNOME settings loaded"
 
 	# "Link Up" icon: switches the shared clipboard (GSConnect) on.

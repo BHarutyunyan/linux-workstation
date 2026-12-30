@@ -11,19 +11,40 @@ got="$(merge_lists "['saved@a', 'both@b']" "['both@b', 'local@c']")"
 [ "$got" = "['saved@a', 'both@b', 'local@c']" ] || fail "merge: $got"
 got="$(merge_lists "['saved@a']" "@as []")"
 [ "$got" = "['saved@a']" ] || fail "empty local list: $got"
-# The function has to be used around the load, or the guard means nothing.
-sed -n '/^setup_desktop() {/,/^}/p' "$repo/install.sh" | grep -q 'merge_lists ' || fail "setup_desktop does not merge"
 # Soft Brightness gave a double cursor and stacked sliders: never switch it on.
 if grep -q 'soft-brightness' "$repo/gnome/settings.ini" "$repo/install.sh"; then
 	fail "soft-brightness is back"
 fi
 sed -n '/^setup_desktop() {/,/^}/p' "$repo/install.sh" | grep -q 'dconf dump / >' || fail "no backup before loading settings"
-# The dock a machine already has must survive loading the settings.
 body="$(sed -n '/^setup_desktop() {/,/^}/p' "$repo/install.sh")"
-before="$(grep -n 'had_dock="' <<< "$body" | cut -d: -f1 || true)"
-load="$(grep -n 'dconf load / < "' <<< "$body" | cut -d: -f1)"
-after="$(grep -n 'dconf write /org/gnome/shell/favorite-apps ' <<< "$body" | cut -d: -f1 || true)"
-[ -n "$before" ] && [ -n "$after" ] && [ "$before" -lt "$load" ] && [ "$load" -lt "$after" ] || fail "the dock is overwritten"
+# Every single write must already hold this machine's extensions and dock. A short
+# list repaired a moment later still switches extensions off (30 December 2026).
+eval "$(sed -n '/^load_gnome_settings() {/,/^}/p' "$repo/install.sh")"
+declare -F load_gnome_settings > /dev/null || fail "load_gnome_settings is missing"
+grep -q 'load_gnome_settings ' <<< "$body" || fail "setup_desktop does not use load_gnome_settings"
+if grep -qE 'dconf load / <|gsettings set org.gnome.shell' <<< "$(grep -v '^[[:space:]]*#' <<< "$body")"; then
+	fail "setup_desktop writes the lists itself"
+fi
+out="$(mktemp)"; trap 'rm -f "$out"' EXIT
+dconf() {
+	case "$*" in
+		"read /org/gnome/shell/enabled-extensions") echo "$fake_on" ;;
+		"read /org/gnome/shell/favorite-apps") echo "$fake_dock" ;;
+		"load /") echo "=== load" >> "$out"; cat >> "$out" ;;
+		*) echo "unexpected: dconf $*" >> "$out" ;;
+	esac
+}
+fake_on="['local@c', 'ding@rastersoft.com']" fake_dock="['my.desktop']"
+load_gnome_settings "$repo/gnome/settings.ini"
+[ "$(grep -c '=== load' "$out")" = 1 ] || fail "not one single load"
+if grep unexpected "$out"; then fail "an extra write"; fi
+grep -qF "enabled-extensions=['local@c', 'ding@rastersoft.com', 'ubuntu-dock@ubuntu.com'" "$out" || fail "local extension missing in the load"
+grep -qxF "favorite-apps=['my.desktop']" "$out" || fail "the dock is overwritten"
+[ "$(wc -l < "$out")" = "$(($(wc -l < "$repo/gnome/settings.ini") + 1))" ] || fail "other settings lost"
+# A new machine without its own lists gets the saved ones.
+: > "$out"; fake_on="" fake_dock=""
+load_gnome_settings "$repo/gnome/settings.ini"
+[ "$(sed 1d "$out")" = "$(cat "$repo/gnome/settings.ini")" ] || fail "new machine: settings differ from the saved ones"
 # GSConnect has an open port, so it must also be installed and switched on.
 for ext in gsconnect@andyholmes.github.io caffeine@patapon.info; do
 	grep -q "install_ego_extension $ext" <<< "$body" || fail "$ext is not installed"
