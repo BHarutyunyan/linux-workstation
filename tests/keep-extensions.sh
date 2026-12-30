@@ -13,8 +13,13 @@ got="$(merge_lists "['saved@a']" "@as []")"
 [ "$got" = "['saved@a']" ] || fail "empty local list: $got"
 # Soft Brightness is wanted on both laptops since 30 December 2026. With the lid
 # closed its slider exists only while use-backlight is false.
-grep -A1 '^\[org/gnome/shell/extensions/soft-brightness-plus\]' "$repo/gnome/settings.ini" \
+grep -A2 '^\[org/gnome/shell/extensions/soft-brightness-plus\]' "$repo/gnome/settings.ini" \
 	| grep -qx 'use-backlight=false' || fail "soft-brightness would lose its slider"
+# Below 100% it draws its own copy of the cursor, which Hide Cursor cannot hide.
+grep -A2 '^\[org/gnome/shell/extensions/soft-brightness-plus\]' "$repo/gnome/settings.ini" \
+	| grep -qx 'clone-mouse=false' || fail "the cursor would stay on the screen when dimmed"
+# Extensions I switched off on one machine stay off there.
+if grep -q '^disabled-extensions=' "$repo/gnome/settings.ini"; then fail "the list of switched-off extensions is overwritten"; fi
 sed -n '/^setup_desktop() {/,/^}/p' "$repo/install.sh" | grep -q 'dconf dump / >' || fail "no backup before loading settings"
 body="$(sed -n '/^setup_desktop() {/,/^}/p' "$repo/install.sh")"
 # Every single write must already hold this machine's extensions and dock. A short
