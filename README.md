@@ -88,7 +88,7 @@ cd ~ && wget -qO- https://github.com/BHarutyunyan/linux-workstation/archive/main
 | 8 | Apps | Brave, Claude, ChatGPT, Discord, Zoom from the vendors' own downloads; the rest from `apps.txt` through `apps.sh` |
 | 9 | GNOME + dual-boot | My keys, layouts (us, ru, am), theme, extensions (GSConnect, Caffeine and Soft Brightness too); a dock that is already set stays; the main laptop keeps its own sleep time and top bar; with a fingerprint reader the login screen asks for the password at once; a "Windows" icon if Windows is installed |
 | 10 | Daily updates | A systemd timer runs `apt upgrade` and `flatpak update` at the first start of each day (no password, no new packages removed, waits if apt is busy, retries without network) |
-| 11 | Self-check | Checks listening ports and firewall rules against the role and prints `CHECK` for anything unexpected |
+| 11 | Self-check | Checks listening ports and firewall rules against the role and prints `CHECK` for anything unexpected; at the very end it names every GNOME extension that is switched on but does not run |
 
 Ubuntu sets the battery charge limit itself, so the script no longer does.
 
