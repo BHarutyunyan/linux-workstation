@@ -66,6 +66,7 @@ qwen2.5:1.5b    65ec06548149    986 MB    2 minutes ago
 | Russian phonetic layout: `ю` and `ч` were on the wrong keys for me | Stock `ru(phonetic)` puts `ю` on the `` ` `` key and `ч` on `=` | Script swaps the two keys with `sed`, only inside the `phonetic` section of `/usr/share/X11/xkb/symbols/ru`; keeps `ru.bak-<date>`; skips if already done. An `xkb-data` update undoes it: run the script again |
 | Soft Brightness Plus stopped working after the script ran | Script sets the whole `enabled-extensions` list, so extensions not in it were switched off | Added `soft-brightness-plus@joelkitching.com` to the list |
 | Soft Brightness was listed as on but did not work after the run of 30 December | The settings were loaded with the short saved list first and the full list was put back a moment later; GNOME switched the extension off in between | `load_gnome_settings` merges the lists before one single load. Repeated on the Legion: all extensions stayed active |
+| The cursor no longer disappeared on the Legion (30 December) | Below 100% Soft Brightness hides the real cursor and draws its own copy; Hide Cursor can only hide the real one | `clone-mouse=false` in `gnome/settings.ini`: no copy, the screen still dims; `tests/keep-extensions.sh` checks it |
 | Dock flickered over maximized apps (Deezer, Firefox) when the top bar was hidden | GNOME "unredirect": a window covering the whole screen skips the compositor, and the dock kept switching this on and off. Found by turning extensions off one by one: Hide Top Bar was the trigger | My dock extension calls `global.compositor.disable_unredirect()` on enable and `enable_unredirect()` on disable |
 
 ## Honest limits
@@ -132,3 +133,4 @@ said `ok` because the change was already there. The dock and the extensions stay
 
 Found: two GNOME values went back to the shared ones (sleep on mains power, how hard to press for the top
 bar). They now live in `gnome/settings-main.ini`; `tests/role-settings.sh` fails if the main machine loses them.
+A second full run the same day (`fdc0cde`) kept both values.
