@@ -86,7 +86,7 @@ cd ~ && wget -qO- https://github.com/BHarutyunyan/linux-workstation/archive/main
 | 6 | n8n in Docker (`main`) | Published on `127.0.0.1:5678` only. Docker writes its own firewall rules and bypasses ufw, so the address is what keeps it private |
 | 7 | Ollama + `qwen2.5:1.5b` (`main`) | `OLLAMA_HOST=127.0.0.1:11434`; manual install without the CUDA libraries, runs on the CPU |
 | 8 | Apps | Brave, Claude, ChatGPT, Discord, Zoom from the vendors' own downloads; the rest from `apps.txt` through `apps.sh` |
-| 9 | GNOME + dual-boot | My keys, layouts (us, ru, am), theme, extensions (GSConnect, Caffeine and Soft Brightness too); a dock that is already set stays; a "Windows" icon if Windows is installed |
+| 9 | GNOME + dual-boot | My keys, layouts (us, ru, am), theme, extensions (GSConnect, Caffeine and Soft Brightness too); a dock that is already set stays; with a fingerprint reader the login screen asks for the password at once; a "Windows" icon if Windows is installed |
 | 10 | Daily updates | A systemd timer runs `apt upgrade` and `flatpak update` at the first start of each day (no password, no new packages removed, waits if apt is busy, retries without network) |
 | 11 | Self-check | Checks listening ports and firewall rules against the role and prints `CHECK` for anything unexpected |
 

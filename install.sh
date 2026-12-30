@@ -619,6 +619,45 @@ setup_legion() {
 	fi
 }
 
+# ------------------------------------------------- login screen ---
+
+# With a fingerprint reader, common-auth waits up to 10 seconds for a finger before
+# it asks for the password. The login screen already runs the reader on its own
+# (gdm-fingerprint), so its password field only froze. sudo keeps the fingerprint.
+setup_login() {
+	local dir="${PAM_DIR:-/etc/pam.d}" new
+	local rules="$dir/gdm-password" common="$dir/common-auth"
+	if [ ! -f "$rules" ] || ! grep -q '^auth.*pam_fprintd' "$common"; then
+		info "no fingerprint login here: login screen unchanged"
+		return 0
+	fi
+	if grep -q '^# linux-workstation: password without the fingerprint wait' "$rules"; then
+		info "ok      login screen asks for the password at once"
+		return 0
+	fi
+	# The other rules count how many lines to skip, so the reader's line may only
+	# go when it is the first one.
+	if ! grep -v '^#' "$common" | grep -m 1 '^auth' | grep -q pam_fprintd \
+		|| ! grep -qx '@include common-auth' "$rules" \
+		|| ! grep '^auth' "$common" | grep -q 'pam_unix.so'; then
+		warn "login rules are not the ones I know: login screen unchanged"
+		return 0
+	fi
+	new="$TMP_DIR/gdm-password"
+	awk -v common="$common" '
+		$0 == "@include common-auth" {
+			print "# linux-workstation: password without the fingerprint wait (common-auth minus pam_fprintd)"
+			while ((getline line < common) > 0)
+				if (line ~ /^auth/ && line !~ /pam_fprintd/) print line
+			next
+		}
+		{ print }' "$rules" > "$new"
+	# Not into pam.d itself: every file there counts as a login service.
+	sudo install -m 644 -o root -g root "$rules" "${PAM_BACKUP_DIR:-/var/backups}/gdm-password.before-$STAMP"
+	sudo install -m 644 -o root -g root "$new" "$rules"
+	info "login screen asks for the password at once (the finger still works)"
+}
+
 # ------------------------------------------------- camera (main machine) ---
 
 # The built-in camera forgets its settings at every power-off. These files put
@@ -777,6 +816,7 @@ main() {
 	setup_desktop
 	setup_wifi
 	setup_legion
+	setup_login
 	setup_camera
 	setup_auto_upgrade
 	self_check
